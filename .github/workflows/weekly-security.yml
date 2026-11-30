@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.2.2 # TODO pin SHA (v4.2.2)
+        uses: actions/checkout@v7.0.1 # TODO pin SHA (v4.2.2)
 
       - name: Setup Node.js
         uses: actions/setup-node@v4.4.0 # TODO pin SHA (v4.4.0)
