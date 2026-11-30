@@ -32,7 +32,7 @@
     "ieee754": "^1.2.1",
     "multer": "^2.0.0",
     "nodemailer": "^10.5.0",
-    "otplib": "^12.0.1",
+    "otplib": "^13.6.0",
     "peek-readable": "^7.0.0",
     "pino": "^10.2.0",
     "pino-http": "^11.0.0",
