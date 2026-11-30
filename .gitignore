@@ -24,3 +24,5 @@ local_data.sql
 postman-tests/
 apps/api/src/generated/
 hawl-backup.sql
+apps/api/src/generated/
+hawl-backup.sql
