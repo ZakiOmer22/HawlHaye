@@ -9,6 +9,7 @@ export function BackupCodesCard() {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [showConfirm, setShowConfirm] = useState(false);
   const [password, setPassword] = useState("");
+  const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -27,17 +28,25 @@ export function BackupCodesCard() {
   }, [loadCount]);
 
   async function regenerate() {
-    if (!password) return;
+    if (!password || !token.trim()) return;
     setBusy(true);
     setError(null);
     try {
       const r = await api<{ data: { backupCodes: string[] } }>(
         "/auth/2fa/backup-codes/regenerate",
-        { method: "POST", body: JSON.stringify({ password }) },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            password,
+            token: token.trim(),
+            ...(/^\d{6}$/.test(token.trim()) ? {} : { isBackupCode: true }),
+          }),
+        },
       );
       setCodes(r.data.backupCodes);
       setShowConfirm(false);
       setPassword("");
+      setToken("");
       await loadCount();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Failed to regenerate codes");
@@ -128,11 +137,20 @@ export function BackupCodesCard() {
             onChange={(e) => setPassword(e.target.value)}
             className="w-full rounded-xl border border-[#334155] bg-[#0F172A] py-2.5 px-4 text-sm text-white outline-none focus:border-amber-400"
           />
+          <input
+            type="text"
+            autoComplete="one-time-code"
+            placeholder="Authenticator code (or a backup code)"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            className="w-full rounded-xl border border-[#334155] bg-[#0F172A] py-2.5 px-4 text-sm text-white outline-none focus:border-amber-400"
+          />
           <div className="flex justify-end gap-2">
             <button
               onClick={() => {
                 setShowConfirm(false);
                 setPassword("");
+                setToken("");
                 setError(null);
               }}
               className="rounded-lg px-4 py-2 text-sm font-bold text-[#94A3B8] hover:text-white"
@@ -141,7 +159,7 @@ export function BackupCodesCard() {
             </button>
             <button
               onClick={() => void regenerate()}
-              disabled={busy || !password}
+              disabled={busy || !password || !token.trim()}
               className="flex items-center gap-2 rounded-lg bg-amber-500 px-5 py-2 text-sm font-bold text-[#0F172A] hover:bg-amber-400 disabled:opacity-50"
             >
               {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}

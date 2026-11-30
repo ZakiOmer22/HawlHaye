@@ -1,11 +1,34 @@
 {
 	email admin@cecit.edu.so
-	# Use internal CA for local testing. REMOVE this line on the VPS for Let's Encrypt!
-	local_certs
+	# Production: certificates come from Let's Encrypt automatically for a public HAWL_DOMAIN.
+	# For local TLS testing with Caddy's internal CA use infra/Caddyfile.dev instead
+	# (it enables `local_certs`). NEVER enable local_certs on the VPS.
 }
 
 {$HAWL_DOMAIN:localhost} {
 	encode zstd gzip
+
+	# Access log: JSON to stdout. Request headers are removed entirely so that
+	# Authorization, Cookie, X-CSRF-Token, X-Confirm-Password etc. are never logged.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+
+	# Security Headers (applied to every response)
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
 
 	# API routes (strips nothing, passes /api/v1/... directly to Express)
 	handle /api/* {
@@ -20,14 +43,5 @@
 	# Frontend routes
 	handle {
 		reverse_proxy web:3000
-	}
-
-	# Security Headers
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		-Server
 	}
 }

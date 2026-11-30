@@ -11,7 +11,15 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  *   - /invite/accept: same - user has no session until success
  * These are protected by rate limit + credentials instead.
  */
-const PRE_AUTH_PATHS = new Set(["/api/v1/auth/login", "/api/v1/auth/invite/accept"]);
+const PRE_AUTH_PATHS = new Set([
+  "/api/v1/auth/login",
+  "/api/v1/auth/invite/accept",
+  "/api/v1/auth/2fa/authenticate",
+  "/api/v1/auth/forgot-password",
+  "/api/v1/auth/reset-password",
+  "/api/v1/auth/passkeys/login/options",
+  "/api/v1/auth/passkeys/login/verify",
+]);
 
 function tokensEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
@@ -41,11 +49,17 @@ export const csrfProtection: RequestHandler = (req, _res, next) => {
     return next(new HttpError(403, "CSRF validation failed: malformed origin", "csrf_failed"));
   }
 
-  // Layer 2: double-submit token (only if a CSRF cookie exists)
+  // Layer 2: double-submit token. Required for every authenticated (session-cookie) mutation:
+  // a session without a matching csrf cookie + header is rejected (fail closed).
   const cookieToken = req.cookies?.["csrf"];
-  if (typeof cookieToken === "string") {
+  const hasSession = typeof req.cookies?.[env.SESSION_COOKIE_NAME] === "string";
+  if (hasSession || typeof cookieToken === "string") {
     const headerToken = req.headers["x-csrf-token"];
-    if (typeof headerToken !== "string" || !tokensEqual(cookieToken, headerToken)) {
+    if (
+      typeof cookieToken !== "string" ||
+      typeof headerToken !== "string" ||
+      !tokensEqual(cookieToken, headerToken)
+    ) {
       return next(new HttpError(403, "CSRF validation failed: token mismatch", "csrf_failed"));
     }
   }

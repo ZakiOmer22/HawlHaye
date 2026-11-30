@@ -51,7 +51,7 @@ export function compute2FAStatus(user: {
 
 /** Starts the grace period if it hasn't been started yet. */
 export async function ensure2FAGraceStarted(
-  prisma: import("@prisma/client").PrismaClient,
+  prisma: import("../generated/prisma/client").PrismaClient,
   userId: string,
 ): Promise<void> {
   const user = await prisma.user.findUnique({

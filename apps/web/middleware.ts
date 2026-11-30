@@ -15,8 +15,10 @@ export function middleware(request: NextRequest) {
   }
 
   // 3. Construct the CSP directives
+  // NOTE: style-src 'unsafe-inline' is required by Next/Tailwind runtime styles.
   const cspHeader = `
     default-src 'self';
+    frame-src 'self' ${apiUrl} https://www.youtube-nocookie.com https://player.vimeo.com;
     script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${isProd ? "" : "'unsafe-eval'"};
     style-src 'self' 'unsafe-inline' https:;
     img-src 'self' blob: data: https:;
@@ -48,8 +50,13 @@ export function middleware(request: NextRequest) {
   response.headers.set("Content-Security-Policy", cspHeader);
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("X-Content-Type-Options", "nosniff");
-  response.headers.set("X-XSS-Protection", "1; mode=block");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set(
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  );
+  response.headers.set("Cross-Origin-Opener-Policy", "same-origin");
+  response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
 
   if (isProd) {
     response.headers.set(
@@ -62,5 +69,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!api/|_next/static|_next/image|favicon.ico).*)"],
 };

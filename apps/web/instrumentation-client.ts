@@ -1,14 +1,23 @@
 // apps/web/instrumentation-client.ts
 import * as Sentry from "@sentry/nextjs";
+import { scrubBreadcrumb, scrubEvent } from "@/lib/sentry-scrub";
 
-Sentry.init({
-  // HARDCODED FOR TESTING
-  dsn: "https://6712cc8f8b06cef887d24ce361aaf083@o4508048532307968.ingest.de.sentry.io/4512343011950672",
-  environment: process.env.NODE_ENV,
-  tracesSampleRate: 1.0,
-  replaysSessionSampleRate: 0.1,
-  replaysOnErrorSampleRate: 1.0,
-  integrations: [Sentry.replayIntegration()],
-});
+const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+const isProd = process.env.NODE_ENV === "production";
+
+if (dsn) {
+  Sentry.init({
+    dsn,
+    environment: process.env.NODE_ENV,
+    tracesSampleRate: isProd ? 0.1 : 1.0,
+    replaysSessionSampleRate: 0.0,
+    replaysOnErrorSampleRate: 0.5,
+    integrations: [
+      Sentry.replayIntegration({ maskAllText: true, blockAllMedia: true, maskAllInputs: true }),
+    ],
+    beforeSend: scrubEvent,
+    beforeBreadcrumb: scrubBreadcrumb,
+  });
+}
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

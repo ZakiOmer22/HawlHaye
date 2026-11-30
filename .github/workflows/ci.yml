@@ -38,16 +38,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.2.2 # TODO pin SHA (v4.2.2)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v4.4.0 # TODO pin SHA (v4.4.0)
         with:
           node-version: 22
           cache: npm
 
       - name: Secret scan (Gitleaks)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v2.3.9 # TODO pin SHA (v2.3.9)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -85,17 +85,14 @@ jobs:
       - name: Build all workspaces
         run: npm run build
 
-      - name: Dependency audit (production dependencies - critical)
-        run: npm audit --omit=dev --audit-level=critical
+      - name: Dependency audit (production dependencies - high and above, blocking)
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Generate SBOM
-        uses: CycloneDX/gh-node-module-generatebom@v1
-        with:
-          path: ./
-          output: ./sbom.json
+        run: npx --yes @cyclonedx/cyclonedx-npm@latest --omit dev --output-format JSON --output-file sbom.json
 
       - name: Upload SBOM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v4.6.2 # TODO pin SHA (v4.6.2)
         with:
           name: sbom-${{ github.sha }}
           path: ./sbom.json

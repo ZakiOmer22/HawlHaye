@@ -1,7 +1,7 @@
 // apps/api/src/modules/admin/settings.routes.ts
 import { Router } from "express";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "../../generated/prisma/client";
 import multer from "multer";
 import path from "node:path";
 import fs from "node:fs";
@@ -10,6 +10,8 @@ import { requireAuth } from "../../middleware/auth";
 import { asyncHandler } from "../../middleware/async";
 import { HttpError } from "../../middleware/errors";
 import { writeAudit } from "../../lib/audit";
+import crypto from "node:crypto";
+import { safeFromBuffer } from "../../lib/safe-file-type";
 import { invalidateSettingsCache } from "../../middleware/settings";
 
 export const settingsRouter = Router();
@@ -94,7 +96,15 @@ const updateSettingsSchema = z.object({
   universityName: z.string().min(2).max(100),
   supportEmail: z.string().email(),
   timezone: z.string().min(2),
-  logoUrl: z.string().url().or(z.string().startsWith("/")).nullable().optional(),
+  logoUrl: z
+    .string()
+    .max(500)
+    .refine(
+      (v) => /^https:\/\/[^\s]+$/i.test(v) || /^\/(?!\/)[^\s]*$/.test(v),
+      "logoUrl must be https or a same-origin path",
+    )
+    .nullable()
+    .optional(),
   primaryColor: z
     .string()
     .regex(/^#[0-9A-Fa-f]{6}$/)
@@ -184,28 +194,16 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, uploadDir);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `logo-${Date.now()}${ext}`);
-  },
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
 });
 
-const upload = multer({
-  storage,
-  limits: { fileSize: 2 * 1024 * 1024 }, // 2MB limit
-  fileFilter: (_req, file, cb) => {
-    const allowed = ["image/jpeg", "image/png", "image/svg+xml", "image/webp"];
-    if (allowed.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error("Invalid file type. Only JPG, PNG, SVG, and WEBP are allowed."));
-    }
-  },
-});
+const LOGO_EXT: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+};
 
 settingsRouter.post(
   "/logo",
@@ -215,7 +213,13 @@ settingsRouter.post(
       throw new HttpError(400, "No file uploaded", "invalid_request");
     }
 
-    const logoUrl = `/uploads/${req.file.filename}`;
+    const type = await safeFromBuffer(req.file.buffer);
+    const ext = type ? LOGO_EXT[type.mime] : undefined;
+    if (!ext)
+      throw new HttpError(400, "Only JPG, PNG and WEBP logos are allowed.", "invalid_file_type");
+    const filename = `logo-${crypto.randomBytes(12).toString("hex")}${ext}`;
+    await fs.promises.writeFile(path.join(uploadDir, filename), req.file.buffer);
+    const logoUrl = `/uploads/${filename}`;
 
     await prisma.systemSettings.update({
       where: { id: "global" },

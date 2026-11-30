@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
 # HAWLHAYE — Restore from an encrypted backup
-# Usage: ./restore.sh <backup-file.gpg>
+# Usage: ./restore.sh <backup-file.sql.gz.gpg> [--with-uploads]
+#   --with-uploads  also decrypt + extract the matching <name>.uploads.tar.gz.gpg
+#                   into $UPLOADS_RESTORE_DIR (default ./restored-uploads-<stamp>).
+#                   Nothing is overwritten in place; copy the files into the uploads
+#                   volumes (uploads/ and public/uploads/) after inspection.
 # Example: ./restore.sh /var/backups/hawl/20261029/hawl-20261029T030000Z.sql.gz.gpg
 
 set -euo pipefail
 
-BACKUP_FILE="${1:?Usage: restore.sh <backup-file.gpg>}"
+WITH_UPLOADS=0
+BACKUP_FILE=""
+for arg in "$@"; do
+  case "$arg" in
+    --with-uploads) WITH_UPLOADS=1 ;;
+    -*) echo "Unknown option: $arg" >&2; exit 2 ;;
+    *) BACKUP_FILE="$arg" ;;
+  esac
+done
+: "${BACKUP_FILE:?Usage: restore.sh <backup-file.sql.gz.gpg> [--with-uploads]}"
 : "${DB_NAME:=hawl}"
 : "${DB_HOST:=127.0.0.1}"
 : "${DB_PORT:=5432}"
@@ -23,22 +36,32 @@ fail() { log "FATAL: $*" >&2; exit 1; }
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-# ── 1. Decrypt checksum + verify ─────────────────────────
-log "Decrypting checksum"
-gpg --batch --yes --decrypt --output "${TMP_DIR}/dump.sha256" "${BACKUP_FILE}.sha256"
+# Checksum formats:
+#   new: plain text `<sha256>  <basename>` of the ENCRYPTED file (verified before decrypting)
+#   old: GPG-encrypted sha256 of the plaintext dump.sql.gz (legacy backups)
+verify_encrypted_sha() {
+  local f="$1"
+  ( cd "$(dirname "$f")" && sha256sum -c "$(basename "$f").sha256" >/dev/null ) \
+    || fail "checksum mismatch for $f"
+}
 
-# ── 2. Decrypt dump ──────────────────────────────────────
-log "Decrypting backup"
-gpg --batch --yes --decrypt --output "${TMP_DIR}/dump.sql.gz" "$BACKUP_FILE"
-
-# ── 3. Verify integrity ──────────────────────────────────
-log "Verifying SHA256"
-EXPECTED=$(cat "${TMP_DIR}/dump.sha256")
-ACTUAL=$(sha256sum "${TMP_DIR}/dump.sql.gz" | awk '{print $1}')
-if [ "$EXPECTED" != "$ACTUAL" ]; then
-  fail "checksum mismatch! expected=$EXPECTED actual=$ACTUAL"
+if grep -qE '^[0-9a-f]{64}  ' "${BACKUP_FILE}.sha256" 2>/dev/null; then
+  log "Verifying SHA256 of encrypted backup"
+  verify_encrypted_sha "$BACKUP_FILE"
+  log "Checksum OK"
+  log "Decrypting backup"
+  gpg --batch --yes --decrypt --output "${TMP_DIR}/dump.sql.gz" "$BACKUP_FILE"
+else
+  log "Legacy checksum format: decrypting checksum + backup"
+  gpg --batch --yes --decrypt --output "${TMP_DIR}/dump.sha256" "${BACKUP_FILE}.sha256"
+  gpg --batch --yes --decrypt --output "${TMP_DIR}/dump.sql.gz" "$BACKUP_FILE"
+  EXPECTED=$(cat "${TMP_DIR}/dump.sha256")
+  ACTUAL=$(sha256sum "${TMP_DIR}/dump.sql.gz" | awk '{print $1}')
+  if [ "$EXPECTED" != "$ACTUAL" ]; then
+    fail "checksum mismatch! expected=$EXPECTED actual=$ACTUAL"
+  fi
+  log "Checksum OK"
 fi
-log "Checksum OK"
 
 # ── 4. Create a fresh database ───────────────────────────
 log "Creating restore database: ${RESTORE_DB_NAME}"
@@ -60,6 +83,18 @@ log "Restored: ${USERS} users, ${TASKS} tasks, ${AUDIT} audit entries"
 
 if [ "$USERS" -lt 1 ]; then
   fail "restore produced zero users — something is wrong"
+fi
+
+if [ "$WITH_UPLOADS" = "1" ]; then
+  UPLOADS_FILE="${BACKUP_FILE%.sql.gz.gpg}.uploads.tar.gz.gpg"
+  [ -f "$UPLOADS_FILE" ] || fail "uploads backup not found: $UPLOADS_FILE"
+  [ -f "${UPLOADS_FILE}.sha256" ] || fail "checksum file not found: ${UPLOADS_FILE}.sha256"
+  : "${UPLOADS_RESTORE_DIR:=$PWD/restored-uploads-$(date -u +%Y%m%d%H%M%S)}"
+  log "Verifying + extracting uploads into ${UPLOADS_RESTORE_DIR}"
+  verify_encrypted_sha "$UPLOADS_FILE"
+  mkdir -p "$UPLOADS_RESTORE_DIR"
+  gpg --batch --yes --decrypt "$UPLOADS_FILE" | tar -xzf - -C "$UPLOADS_RESTORE_DIR" --no-same-owner
+  log "Uploads extracted (uploads/ and public/uploads/). Copy into the app volumes after review."
 fi
 
 log "✅ Restore complete."

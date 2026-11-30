@@ -1,5 +1,6 @@
 "use client";
 
+import { safeImageUrl } from "@/lib/safe-url";
 import { useState } from "react";
 import { RefreshCw, ShieldCheck, Lock, ServerCrash } from "lucide-react";
 
@@ -15,7 +16,7 @@ interface MaintenanceScreenProps {
 export function MaintenanceScreen({ branding, onRetry }: MaintenanceScreenProps) {
   const [isRetrying, setIsRetrying] = useState(false);
 
-  const logo = branding?.logoUrl || "/icon.png";
+  const logo = safeImageUrl(branding?.logoUrl) || "/icon.png";
   const uniName = branding?.universityName || "University of Hargeisa";
   const primaryColor = branding?.primaryColor || "#e8bc69";
 

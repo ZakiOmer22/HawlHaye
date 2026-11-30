@@ -54,7 +54,7 @@ export default function ChangePasswordPage() {
         method: "POST",
         body: JSON.stringify({ currentPassword, newPassword }),
       });
-      router.replace("/dashboard");
+      router.replace("/board");
       router.refresh();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -94,7 +94,7 @@ export default function ChangePasswordPage() {
 
         <div className="mx-auto w-full max-w-md relative z-10">
           <Link
-            href="/dashboard"
+            href="/board"
             className="mb-12 inline-flex items-center gap-4 transition hover:opacity-80 group"
           >
             <div className="relative">

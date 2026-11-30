@@ -1,8 +1,7 @@
 // apps/api/src/modules/users/routes.ts
 import { Router } from "express";
 import { z } from "zod";
-import type { Role } from "@prisma/client";
-import argon2 from "argon2";
+import type { Role } from "../../generated/prisma/client";
 import { prisma } from "../../lib/prisma";
 import { generateToken, hashToken } from "../../lib/tokens";
 import { writeAudit } from "../../lib/audit";
@@ -11,6 +10,9 @@ import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/rbac";
 import { require2FAForHighRisk } from "../../middleware/require2FA";
+import { passwordSchema } from "../../lib/password-policy";
+import { hashPassword } from "../../lib/password";
+import { authLimiter } from "../../middleware/rateLimiter";
 import { HttpError } from "../../middleware/errors";
 import { env } from "../../config/env";
 import { sendInviteEmail } from "../../lib/mailer";
@@ -18,6 +20,15 @@ import { assignableUsersFor } from "../tasks/service";
 import { logger } from "../../lib/logger";
 
 export const usersRouter = Router();
+
+/** A Dean must never be able to lock out, unlock or reset an Administrator account. */
+async function assertActorMayManage(actor: { role: Role }, targetId: string): Promise<void> {
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { role: true } });
+  if (!target) throw new HttpError(404, "User not found", "not_found");
+  if (actor.role === "DEAN" && target.role === "ADMINISTRATOR") {
+    throw new HttpError(403, "You cannot modify an Administrator account.", "forbidden");
+  }
+}
 
 const ROLES: [Role, ...Role[]] = [
   "DEAN",
@@ -39,12 +50,13 @@ const setHierarchySchema = z
 const acceptInviteSchema = z
   .object({
     token: z.string().min(1),
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    password: passwordSchema,
   })
   .strict();
 
 usersRouter.post(
   "/invite/accept",
+  authLimiter,
   asyncHandler(async (req, res) => {
     const input = acceptInviteSchema.parse(req.body);
     const tokenHash = hashToken(input.token);
@@ -64,9 +76,17 @@ usersRouter.post(
       throw new HttpError(409, "User already exists", "conflict");
     }
 
-    const passwordHash = await argon2.hash(input.password);
+    const passwordHash = await hashPassword(input.password);
 
     const user = await prisma.$transaction(async (tx) => {
+      // Atomic claim: two concurrent accepts cannot both succeed.
+      const claimed = await tx.invite.updateMany({
+        where: { id: invite.id, acceptedAt: null, revokedAt: null },
+        data: { acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1)
+        throw new HttpError(400, "Invalid or expired invite", "invalid_invite");
+
       const newUser = await tx.user.create({
         data: {
           email: invite.email,
@@ -77,11 +97,6 @@ usersRouter.post(
           active: true,
           failedLoginCount: 0,
         },
-      });
-
-      await tx.invite.update({
-        where: { id: invite.id },
-        data: { acceptedAt: new Date() },
       });
 
       return newUser;
@@ -116,7 +131,17 @@ usersRouter.get(
     const data = await prisma.invite.findMany({
       where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: "desc" },
-      include: { invitedBy: { select: { fullName: true } } },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        phone: true,
+        role: true,
+        officeId: true,
+        expiresAt: true,
+        createdAt: true,
+        invitedBy: { select: { fullName: true } },
+      },
     });
     res.json({ data });
   }),
@@ -421,6 +446,14 @@ usersRouter.patch(
     const previous = await prisma.user.findUnique({ where: { id: req.params.id } });
     if (!previous) throw new HttpError(404, "User not found", "not_found");
 
+    if (
+      req.params.id === req.user!.id &&
+      input.role !== undefined &&
+      input.role !== previous.role
+    ) {
+      throw new HttpError(400, "You cannot change your own role.", "invalid_request");
+    }
+
     // Prevent DEAN from promoting to ADMINISTRATOR or modifying an ADMINISTRATOR
     if (req.user!.role === "DEAN") {
       if (input.role === "ADMINISTRATOR") {
@@ -477,6 +510,7 @@ usersRouter.post(
     if (req.params.id === req.user!.id) {
       throw new HttpError(400, "You cannot deactivate yourself", "invalid_request");
     }
+    await assertActorMayManage(req.user!, req.params.id);
 
     const updated = await prisma.$transaction(async (tx) => {
       const u = await tx.user.update({
@@ -514,6 +548,7 @@ usersRouter.post(
   requireRole("ADMINISTRATOR", "DEAN"),
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
+    await assertActorMayManage(req.user!, req.params.id);
     const updated = await prisma.user.update({
       where: { id: req.params.id },
       data: { active: true, deactivatedAt: null },
@@ -542,6 +577,7 @@ usersRouter.post(
   "/:id/unlock",
   requireRole("ADMINISTRATOR", "DEAN"),
   asyncHandler(async (req, res) => {
+    await assertActorMayManage(req.user!, req.params.id);
     const user = await prisma.user.findUnique({ where: { id: req.params.id } });
     if (!user) throw new HttpError(404, "User not found", "not_found");
 
@@ -578,6 +614,14 @@ usersRouter.post(
     const user = await prisma.user.findUnique({ where: { id: req.params.id } });
     if (!user) throw new HttpError(404, "User not found", "not_found");
     if (!user.active) throw new HttpError(400, "User is deactivated", "invalid_request");
+    // One administrator must not be able to take over another's account via a reset link.
+    if (user.role === "ADMINISTRATOR" && user.id !== req.user!.id) {
+      throw new HttpError(
+        403,
+        "Reset links for other Administrator accounts are not allowed.",
+        "forbidden",
+      );
+    }
 
     await prisma.passwordReset.updateMany({
       where: { userId: user.id, usedAt: null, expiresAt: { gt: new Date() } },

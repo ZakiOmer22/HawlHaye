@@ -3,7 +3,9 @@
 # Requires "output: standalone" in next.config.mjs
 # ─────────────────────────────────────────────────────────────────
 
-FROM node:20-alpine AS builder
+# Base image pinned by tag. For reproducible/supply-chain-safe builds pin by digest too:
+#   FROM node:22-alpine@sha256:<digest>   (docker buildx imagetools inspect node:22-alpine)
+FROM node:22-alpine AS builder
 
 WORKDIR /repo
 
@@ -25,7 +27,7 @@ RUN npm run build -w @hawl/shared
 RUN npm run build -w @hawl/web
 
 # ─────────────────────────────────────────────────────────────────
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 
 WORKDIR /repo
 
@@ -33,12 +35,13 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-# Next.js standalone output includes its own minimal node_modules
-COPY --from=builder /repo/apps/web/.next/standalone ./
-COPY --from=builder /repo/apps/web/.next/static ./apps/web/.next/static
-COPY --from=builder /repo/apps/web/public ./apps/web/public
+RUN addgroup -S -g 10001 hawl && adduser -S -u 10001 -G hawl hawl
 
-RUN addgroup -S hawl && adduser -S hawl -G hawl && chown -R hawl:hawl /repo
+# Next.js standalone output includes its own minimal node_modules.
+# Files are owned by the non-root user via --chown (no recursive chown layer).
+COPY --from=builder --chown=hawl:hawl /repo/apps/web/.next/standalone ./
+COPY --from=builder --chown=hawl:hawl /repo/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=hawl:hawl /repo/apps/web/public ./apps/web/public
 USER hawl
 
 EXPOSE 3000

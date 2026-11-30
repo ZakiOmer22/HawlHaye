@@ -1,10 +1,10 @@
 // apps/api/src/modules/auth/routes.ts
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
-import rateLimit from "express-rate-limit";
+import { makeLimiter } from "../../lib/rate-limit";
+import { passwordConfirmLimiter, authLimiter } from "../../middleware/rateLimiter";
 import { loginSchema } from "@hawl/shared";
 import { z } from "zod";
-import xss from "xss";
 import { prisma } from "../../lib/prisma";
 import { hashPassword, verifyPassword } from "../../lib/password";
 import { passwordSchema } from "../../lib/password-policy";
@@ -18,7 +18,7 @@ import {
 } from "../../lib/cookies";
 import { writeAudit } from "../../lib/audit";
 import { asyncHandler } from "../../middleware/async";
-import { requireAuth } from "../../middleware/auth";
+import { requireAuth, blockWhileImpersonating } from "../../middleware/auth";
 import { HttpError } from "../../middleware/errors";
 import { env } from "../../config/env";
 import { logger } from "../../lib/logger";
@@ -26,47 +26,41 @@ import { logSecurityEvent } from "../../lib/security";
 import { sendPasswordReset } from "../../lib/mailer";
 import { authenticator, qrcodeLib } from "../../lib/otp";
 import { passkeysRouter } from "./passkeys";
+import { encryptSecret } from "../../lib/secret-box";
+import { verifyTotpOnce } from "../../lib/totp";
 import { ensure2FAGraceStarted, compute2FAStatus } from "../../lib/twofa";
 import { generateBackupCodes, consumeBackupCode, countUnusedCodes } from "../../lib/backup-codes";
 import { getSystemSettings } from "../../middleware/settings";
+import { require2FAForHighRisk } from "../../middleware/require2FA";
 
 export const authRouter = Router();
 
 const IMPERSONATION_TTL_MS = 60 * 60 * 1000;
 const IMPERSONATOR_COOKIE = "impersonator_token";
 
-const loginLimiter = rateLimit({
+const loginLimiter = makeLimiter({
   windowMs: 15 * 60_000,
   max: 100,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: { code: "rate_limited", message: "Too many attempts. Try again later." } },
+  message: "Too many attempts. Try again later.",
 });
 
-const changePasswordLimiter = rateLimit({
+const changePasswordLimiter = makeLimiter({
   windowMs: 15 * 60_000,
   max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: { code: "rate_limited", message: "Too many attempts. Try again later." } },
+  message: "Too many attempts. Try again later.",
 });
 
-const forgotPasswordLimiter = rateLimit({
+const forgotPasswordLimiter = makeLimiter({
   windowMs: 15 * 60_000,
   max: 3,
-  keyGenerator: (req) => req.ip || "unknown",
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: { code: "rate_limited", message: "Too many attempts. Try again later." } },
+  message: "Too many attempts. Try again later.",
 });
 
 // Rate limiter for 2FA attempts
-const twoFactorLimiter = rateLimit({
+const twoFactorLimiter = makeLimiter({
   windowMs: 15 * 60_000,
   max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: { code: "rate_limited", message: "Too many 2FA attempts. Try again later." } },
+  message: "Too many 2FA attempts. Try again later.",
 });
 
 // ── Settings-aware helpers ──────────────────────────────────
@@ -74,7 +68,9 @@ const twoFactorLimiter = rateLimit({
 type SystemSettings = Awaited<ReturnType<typeof getSystemSettings>>;
 
 function sessionTtlMs(settings: SystemSettings): number {
-  const minutes = settings?.sessionTimeout ?? env.SESSION_TTL_HOURS * 60;
+  // The admin setting can only SHORTEN sessions; env.SESSION_TTL_HOURS is the hard ceiling.
+  const ceiling = env.SESSION_TTL_HOURS * 60;
+  const minutes = Math.min(settings?.sessionTimeout ?? ceiling, ceiling);
   return minutes * 60_000;
 }
 
@@ -166,11 +162,20 @@ function brandingOf(settings: SystemSettings) {
 function lockoutMinutesFor(attempts: number, role: string, threshold: number): number {
   if (attempts < threshold) return 0;
   const isLeadershipRole = role === "DEAN" || role === "DEPUTY" || role === "ADMINISTRATOR";
-  if (isLeadershipRole) return 5;
-  if (attempts === threshold) return 5;
-  if (attempts === threshold + 1) return 15;
-  if (attempts === threshold + 2) return 60;
-  return 24 * 60;
+  let minutes: number;
+  if (attempts === threshold) minutes = 5;
+  else if (attempts === threshold + 1) minutes = 15;
+  else if (attempts === threshold + 2) minutes = 60;
+  else minutes = 24 * 60;
+  // Leadership accounts are capped at 1 hour so an attacker cannot lock them out for a day.
+  return isLeadershipRole ? Math.min(minutes, 60) : minutes;
+}
+
+// A REAL argon2 hash (computed once) so unknown-user logins cost the same as real ones.
+let dummyHashPromise: Promise<string> | null = null;
+function getDummyHash(): Promise<string> {
+  dummyHashPromise ??= hashPassword(randomBytes(16).toString("hex"));
+  return dummyHashPromise;
 }
 
 // ── LOGIN (Enumeration Safe) ────────────────────────────────
@@ -184,12 +189,9 @@ authRouter.post(
 
     const user = await prisma.user.findUnique({ where: { email: input.email } });
 
-    // Dummy hash to equalize timing for unknown users
-    const dummyHash = "$argon2id$v=19$m=65536,t=3,p=4$dummyhashdummyhashdummyhash";
-
     if (!user || !user.passwordHash) {
-      await verifyPassword(dummyHash, input.password); // Waste time to prevent timing attacks
-      await writeAudit({ action: "auth.login_failed", meta: { email: input.email }, req });
+      await verifyPassword(await getDummyHash(), input.password); // equalise timing
+      // Security log only: writing an audit row per unknown email would let anyone flood the table.
       logSecurityEvent("LOGIN_FAILED", {
         email: input.email,
         ip: req.ip,
@@ -199,9 +201,16 @@ authRouter.post(
       throw new HttpError(401, "Invalid email or password", "invalid_credentials");
     }
 
+    // Locked accounts are rejected BEFORE the password is looked at, with the same answer for a
+    // right and a wrong password: no guessing oracle, and attempts while locked don't extend it.
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+      await verifyPassword(await getDummyHash(), input.password);
+      logSecurityEvent("LOGIN_LOCKED", { userId: user.id, email: user.email, ip: req.ip });
+      throw new HttpError(403, "Account locked. Try again later.", "account_locked");
+    }
+
     const ok = await verifyPassword(user.passwordHash, input.password);
 
-    // Check password BEFORE active/locked status
     if (!ok) {
       const newFailedCount = user.failedLoginCount + 1;
       const threshold = settings?.maxLoginAttempts ?? env.LOGIN_MAX_ATTEMPTS;
@@ -222,7 +231,7 @@ authRouter.post(
       });
       await writeAudit({
         actorId: user.id,
-        action: "auth.login_failed",
+        action: lockoutMinutes > 0 ? "auth.login_locked" : "auth.login_failed",
         entityType: "User",
         entityId: user.id,
         req,
@@ -238,7 +247,7 @@ authRouter.post(
       throw new HttpError(401, "Invalid email or password", "invalid_credentials");
     }
 
-    // Now check active/locked status
+    // Correct password: now report a deactivated account
     if (!user.active) {
       logSecurityEvent("LOGIN_FAILED", {
         userId: user.id,
@@ -249,23 +258,12 @@ authRouter.post(
       throw new HttpError(403, "Account deactivated", "forbidden");
     }
 
-    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-      logger.warn({ email: user.email, ip: req.ip }, "SECURITY ALERT: attempt on locked account");
-      await writeAudit({
-        actorId: user.id,
-        action: "auth.login_locked",
-        entityType: "User",
-        entityId: user.id,
-        req,
-      });
-      logSecurityEvent("LOGIN_LOCKED", { userId: user.id, email: user.email, ip: req.ip });
-      throw new HttpError(403, "Account locked. Try again later.", "account_locked");
-    }
-
     if (user.twoFactorEnabled) {
       const tempToken = generateToken();
       const expiresAt = new Date(Date.now() + 5 * 60_000);
 
+      // Housekeeping: drop expired challenges so the table cannot grow without bound.
+      await prisma.twoFactorChallenge.deleteMany({ where: { expiresAt: { lt: new Date() } } });
       await prisma.twoFactorChallenge.create({
         data: { userId: user.id, tokenHash: hashToken(tempToken), expiresAt },
       });
@@ -278,7 +276,10 @@ authRouter.post(
       data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
     });
 
-    await ensure2FAGraceStarted(prisma, user.id);
+    await ensure2FAGraceStarted(
+      prisma as unknown as import("../../generated/prisma/client").PrismaClient,
+      user.id,
+    );
 
     const token = generateToken();
     const expiresAt = new Date(Date.now() + sessionTtlMs(settings));
@@ -350,6 +351,8 @@ authRouter.post(
     }
     clearSessionCookie(res);
     clearCsrfCookie(res);
+    // Never leave a stashed administrator session behind after an (impersonated) logout.
+    res.clearCookie(IMPERSONATOR_COOKIE, { path: "/" });
     res.status(204).end();
   }),
 );
@@ -366,6 +369,7 @@ const changePasswordSchema = z
 authRouter.post(
   "/change-password",
   requireAuth,
+  blockWhileImpersonating,
   changePasswordLimiter,
   asyncHandler(async (req, res) => {
     const input = changePasswordSchema.parse(req.body);
@@ -382,6 +386,14 @@ authRouter.post(
         reason: "change_password_bad_current",
       });
       throw new HttpError(401, "Current password is incorrect", "invalid_credentials");
+    }
+
+    if (input.newPassword === input.currentPassword) {
+      throw new HttpError(
+        400,
+        "New password must be different from the current password",
+        "invalid_request",
+      );
     }
 
     const newHash = await hashPassword(input.newPassword);
@@ -468,6 +480,7 @@ const resetPasswordSchema = z
 
 authRouter.post(
   "/reset-password",
+  authLimiter,
   asyncHandler(async (req, res) => {
     const input = resetPasswordSchema.parse(req.body);
     const reset = await prisma.passwordReset.findUnique({
@@ -496,6 +509,11 @@ authRouter.post(
         where: { userId: reset.userId, revokedAt: null },
         data: { revokedAt: new Date() },
       }),
+      // A reset must also cut off anything an attacker could have enrolled with the old password:
+      // passkeys (password-less login) and pending 2FA / passkey challenges.
+      prisma.passkey.deleteMany({ where: { userId: reset.userId } }),
+      prisma.twoFactorChallenge.deleteMany({ where: { userId: reset.userId } }),
+      prisma.passkeyChallenge.deleteMany({ where: { userId: reset.userId } }),
     ]);
 
     await writeAudit({
@@ -517,18 +535,13 @@ const acceptInviteSchema = z
   .object({
     token: z.string().min(32),
     password: passwordSchema,
-    fullName: z
-      .string()
-      .trim()
-      .min(2)
-      .max(120)
-      .transform((val) => xss(val))
-      .optional(),
+    fullName: z.string().trim().min(2).max(120).optional(),
   })
   .strict();
 
 authRouter.post(
   "/invite/accept",
+  authLimiter,
   asyncHandler(async (req, res) => {
     const input = acceptInviteSchema.parse(req.body);
     const settings = await getSystemSettings();
@@ -543,6 +556,13 @@ authRouter.post(
     const passwordHash = await hashPassword(input.password);
 
     const user = await prisma.$transaction(async (tx) => {
+      // Atomic claim: two concurrent accepts cannot both succeed.
+      const claimed = await tx.invite.updateMany({
+        where: { id: invite.id, acceptedAt: null, revokedAt: null },
+        data: { acceptedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new HttpError(400, "Invite already used", "invalid_invite");
+
       const created = await tx.user.upsert({
         where: { email: invite.email },
         create: {
@@ -565,7 +585,6 @@ authRouter.post(
           lockedUntil: null,
         },
       });
-      await tx.invite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } });
       return created;
     });
 
@@ -620,7 +639,10 @@ authRouter.get(
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
 
-    await ensure2FAGraceStarted(prisma, req.user!.id);
+    await ensure2FAGraceStarted(
+      prisma as unknown as Parameters<typeof ensure2FAGraceStarted>[0],
+      req.user!.id,
+    );
 
     const user = await prisma.user.findUnique({
       where: { id: req.user!.id },
@@ -683,6 +705,8 @@ authRouter.get(
 authRouter.post(
   "/impersonate/:userId",
   requireAuth,
+  blockWhileImpersonating,
+  require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     const actor = req.user!;
     if (actor.role !== "ADMINISTRATOR" && actor.role !== "DEAN")
@@ -846,19 +870,71 @@ authRouter.delete(
   }),
 );
 
+// ── 2FA helpers ─────────────────────────────────────────────
+
+const MAX_2FA_ATTEMPTS = 5;
+
+const passwordOnlySchema = z.object({ password: z.string().min(1).max(200) }).strict();
+
+const secondFactorSchema = z
+  .object({
+    password: z.string().min(1).max(200),
+    /** Current authenticator code, or an unused backup code when isBackupCode is true. */
+    token: z.string().trim().min(6).max(20),
+    isBackupCode: z.boolean().optional(),
+  })
+  .strict();
+
+const verifyCodeSchema = z.object({ token: z.string().trim().min(6).max(10) }).strict();
+
+/** Password + a valid current second factor: required to weaken or reset 2FA. */
+async function assertPasswordAndSecondFactor(
+  userId: string,
+  input: z.infer<typeof secondFactorSchema>,
+): Promise<void> {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !user.passwordHash) throw new HttpError(400, "User not found", "not_found");
+
+  const okPassword = await verifyPassword(user.passwordHash, input.password);
+  if (!okPassword) {
+    logSecurityEvent("LOGIN_FAILED", {
+      userId: user.id,
+      email: user.email,
+      reason: "2fa_management_bad_password",
+    });
+    throw new HttpError(401, "Incorrect password", "invalid_credentials");
+  }
+
+  if (user.twoFactorEnabled && user.twoFactorSecret) {
+    const okFactor = input.isBackupCode
+      ? await consumeBackupCode(user.id, input.token)
+      : await verifyTotpOnce(user.id, user.twoFactorSecret, input.token);
+    if (!okFactor) throw new HttpError(400, "Invalid code", "invalid_token");
+  }
+}
+
 // ── 2FA SETUP (Requires Password) ───────────────────────────
 
 authRouter.post(
   "/2fa/setup",
   requireAuth,
-  twoFactorLimiter,
+  blockWhileImpersonating,
+  passwordConfirmLimiter,
   asyncHandler(async (req, res) => {
-    const { password } = req.body;
-    if (!password) throw new HttpError(400, "Password required to set up 2FA", "invalid_request");
+    const { password } = passwordOnlySchema.parse(req.body);
 
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user || !user.passwordHash)
       throw new HttpError(400, "User not found or no password set", "not_found");
+
+    // Never silently replace (and thereby disable) an active authenticator.
+    if (user.twoFactorEnabled) {
+      throw new HttpError(
+        409,
+        "Two-factor authentication is already enabled. Disable it first to set up a new device.",
+        "conflict",
+      );
+    }
 
     const isValid = await verifyPassword(user.passwordHash, password);
     if (!isValid) {
@@ -877,27 +953,28 @@ authRouter.post(
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { twoFactorSecret: secret, twoFactorEnabled: false },
+      data: { twoFactorSecret: encryptSecret(secret), twoFactorEnabled: false },
     });
 
     res.json({ data: { secret, qrCodeUrl } });
   }),
 );
 
-// ── 2FA VERIFY (unchanged) ──────────────────────────────────
+// ── 2FA VERIFY (finishes enrolment) ─────────────────────────
 
 authRouter.post(
   "/2fa/verify",
   requireAuth,
+  blockWhileImpersonating,
+  twoFactorLimiter,
   asyncHandler(async (req, res) => {
-    const { token } = req.body;
-    if (!token) throw new HttpError(400, "Token required", "invalid_request");
+    const { token } = verifyCodeSchema.parse(req.body);
 
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user || !user.twoFactorSecret)
       throw new HttpError(400, "2FA not set up", "invalid_request");
 
-    const isValid = authenticator.verify({ token, secret: user.twoFactorSecret });
+    const isValid = await verifyTotpOnce(user.id, user.twoFactorSecret, token);
     if (!isValid) throw new HttpError(400, "Invalid code", "invalid_token");
 
     await prisma.user.update({
@@ -920,43 +997,40 @@ authRouter.post(
   }),
 );
 
-// ── 2FA DISABLE (unchanged) ─────────────────────────────────
+// ── 2FA DISABLE (password + current code) ───────────────────
 
 authRouter.post(
   "/2fa/disable",
   requireAuth,
+  blockWhileImpersonating,
+  passwordConfirmLimiter,
   asyncHandler(async (req, res) => {
-    const { password } = req.body;
-    if (!password) throw new HttpError(400, "Password required", "invalid_request");
-
-    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
-    if (!user || !user.passwordHash) throw new HttpError(400, "User not found", "not_found");
-
-    const isValid = await verifyPassword(user.passwordHash, password);
-    if (!isValid) throw new HttpError(401, "Incorrect password", "invalid_credentials");
+    const input = secondFactorSchema.parse(req.body);
+    const userId = req.user!.id;
+    await assertPasswordAndSecondFactor(userId, input);
 
     await prisma.$transaction([
       prisma.user.update({
-        where: { id: user.id },
-        data: { twoFactorEnabled: false, twoFactorSecret: null },
+        where: { id: userId },
+        data: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorLastStep: null },
       }),
-      prisma.backupCode.deleteMany({ where: { userId: user.id } }),
+      prisma.backupCode.deleteMany({ where: { userId } }),
     ]);
 
     await writeAudit({
-      actorId: user.id,
+      actorId: userId,
       action: "auth.2fa_disabled",
       entityType: "User",
-      entityId: user.id,
+      entityId: userId,
       req,
     });
-    logSecurityEvent("2FA_DISABLED", { userId: user.id, ip: req.ip });
+    logSecurityEvent("2FA_DISABLED", { userId, ip: req.ip });
 
     res.json({ data: { success: true } });
   }),
 );
 
-// ── BACKUP CODES (unchanged) ────────────────────────────────
+// ── BACKUP CODES ────────────────────────────────────────────
 
 authRouter.get(
   "/2fa/backup-codes",
@@ -970,40 +1044,50 @@ authRouter.get(
 authRouter.post(
   "/2fa/backup-codes/regenerate",
   requireAuth,
+  blockWhileImpersonating,
+  passwordConfirmLimiter,
   asyncHandler(async (req, res) => {
-    const { password } = req.body;
-    if (!password) throw new HttpError(400, "Password required", "invalid_request");
+    const input = secondFactorSchema.parse(req.body);
+    const userId = req.user!.id;
 
-    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
-    if (!user || !user.passwordHash) throw new HttpError(400, "User not found", "not_found");
-    if (!user.twoFactorEnabled) throw new HttpError(400, "2FA is not enabled", "invalid_request");
+    const current = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { twoFactorEnabled: true },
+    });
+    if (!current?.twoFactorEnabled)
+      throw new HttpError(400, "2FA is not enabled", "invalid_request");
 
-    const isValid = await verifyPassword(user.passwordHash, password);
-    if (!isValid) throw new HttpError(401, "Incorrect password", "invalid_credentials");
-
-    const codes = await generateBackupCodes(user.id);
+    await assertPasswordAndSecondFactor(userId, input);
+    const codes = await generateBackupCodes(userId);
 
     await writeAudit({
-      actorId: user.id,
+      actorId: userId,
       action: "auth.2fa_backup_codes_regenerated",
       entityType: "User",
-      entityId: user.id,
+      entityId: userId,
       req,
     });
-    logSecurityEvent("2FA_BACKUP_CODES_REGENERATED", { userId: user.id, ip: req.ip });
+    logSecurityEvent("2FA_BACKUP_CODES_REGENERATED", { userId, ip: req.ip });
 
     res.json({ data: { backupCodes: codes } });
   }),
 );
 
-// ── 2FA AUTHENTICATE (Rate Limited) ─────────────────────────
+// ── 2FA AUTHENTICATE (Rate Limited, attempt-capped per challenge) ──
+
+const authenticate2FASchema = z
+  .object({
+    code: z.string().trim().min(6).max(20),
+    tempToken: z.string().min(32).max(200),
+    isBackupCode: z.boolean().optional(),
+  })
+  .strict();
 
 authRouter.post(
   "/2fa/authenticate",
   twoFactorLimiter,
   asyncHandler(async (req, res) => {
-    const { code, tempToken, isBackupCode } = req.body;
-    if (!code || !tempToken) throw new HttpError(400, "Missing fields", "invalid_request");
+    const { code, tempToken, isBackupCode } = authenticate2FASchema.parse(req.body);
 
     const settings = await getSystemSettings();
 
@@ -1016,19 +1100,54 @@ authRouter.post(
       throw new HttpError(401, "2FA session expired. Please log in again.", "unauthenticated");
     }
 
+    // The account may have been deactivated or locked since the password step.
+    const u = challenge.user;
+    if (!u.active || (u.lockedUntil && u.lockedUntil.getTime() > Date.now())) {
+      await prisma.twoFactorChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
+      throw new HttpError(401, "2FA session expired. Please log in again.", "unauthenticated");
+    }
+
+    // Atomically spend one attempt BEFORE checking the code, so parallel guesses can't exceed the cap.
+    const spent = await prisma.twoFactorChallenge.updateMany({
+      where: { id: challenge.id, attempts: { lt: MAX_2FA_ATTEMPTS } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (spent.count !== 1) {
+      await prisma.twoFactorChallenge.delete({ where: { id: challenge.id } }).catch(() => {});
+      logSecurityEvent("LOGIN_FAILED", {
+        userId: u.id,
+        email: u.email,
+        ip: req.ip,
+        reason: "2fa_attempts_exhausted",
+      });
+      throw new HttpError(401, "Too many incorrect codes. Please log in again.", "unauthenticated");
+    }
+
     let isValid = false;
     let usedBackupCode = false;
 
     if (isBackupCode === true) {
-      isValid = await consumeBackupCode(challenge.user.id, code);
+      isValid = await consumeBackupCode(u.id, code);
       usedBackupCode = isValid;
-    } else {
-      isValid = authenticator.verify({ token: code, secret: challenge.user.twoFactorSecret! });
+    } else if (u.twoFactorSecret) {
+      isValid = await verifyTotpOnce(u.id, u.twoFactorSecret, code);
     }
 
-    if (!isValid) throw new HttpError(400, "Invalid code", "invalid_token");
+    if (!isValid) {
+      logSecurityEvent("LOGIN_FAILED", {
+        userId: u.id,
+        email: u.email,
+        ip: req.ip,
+        reason: "2fa_bad_code",
+      });
+      throw new HttpError(400, "Invalid code", "invalid_token");
+    }
 
     await prisma.twoFactorChallenge.delete({ where: { id: challenge.id } });
+    await prisma.user.update({
+      where: { id: u.id },
+      data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
+    });
 
     const sessionToken = generateToken();
     const expiresAt = new Date(Date.now() + sessionTtlMs(settings));

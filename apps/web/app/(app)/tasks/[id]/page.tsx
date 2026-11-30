@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, ApiError } from "@/lib/api";
+import { api, apiUpload, ApiError } from "@/lib/api";
 import type { Task, TaskEvent, Comment, TaskStatus, User } from "@/lib/types";
 import { formatDate, formatDateTime, isOverdue } from "@/lib/format";
 import { usePreferences, type TranslationKey } from "@/lib/preferences";
@@ -63,12 +63,6 @@ interface Attachment {
 }
 
 type TaskWithActions = Task & { allowedActions?: TaskStatus[] };
-
-function readCsrfCookie(): string {
-  if (typeof document === "undefined") return "";
-  const m = document.cookie.match(/(?:^|;\s*)csrf=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : "";
-}
 
 export default function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -363,22 +357,12 @@ export default function TaskDetailPage() {
     formData.append("file", file);
 
     try {
-      // FIX: Use relative URL so it goes through the Next.js Proxy in production
-      const csrf = readCsrfCookie();
-      const res = await fetch(`/api/v1/tasks/${id}/attachments`, {
-        method: "POST",
-        body: formData,
-        credentials: "include",
-        headers: csrf ? { "X-CSRF-Token": csrf } : {},
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || "Upload failed");
-      }
+      await apiUpload(`/tasks/${id}/attachments`, formData);
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "File upload failed");
+      setError(
+        err instanceof ApiError || err instanceof Error ? err.message : "File upload failed",
+      );
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";

@@ -1,20 +1,25 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "../../generated/prisma/client";
 import multer from "multer";
 import path from "path";
 import crypto from "crypto";
 import fs from "fs";
-import xss from "xss";
-import rateLimit from "express-rate-limit";
+import { makeLimiter } from "../../lib/rate-limit";
 import { safeFromBuffer } from "../../lib/safe-file-type";
-import { createTaskSchema, assignTaskSchema, transitionSchema } from "@hawl/shared";
+import {
+  createTaskSchema,
+  assignTaskSchema,
+  transitionSchema,
+  TASK_CREATOR_ROLES,
+} from "@hawl/shared";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
 import { logSecurityEvent } from "../../lib/security";
+import { writeAudit } from "../../lib/audit";
 import { logger } from "../../lib/logger";
 import { notificationBus } from "../../lib/events";
 import {
@@ -30,6 +35,7 @@ import {
 import { signAttachmentToken, verifyAttachmentToken } from "../../lib/signedUrl";
 import { env } from "../../config/env";
 import { assertStorageAvailable } from "../../middleware/upload"; // ADDED IMPORT
+import xss from "xss";
 
 // Attachment fields that are safe to return. `storageKey` (the on-disk file name) is deliberately
 // left out: clients download through the authenticated /download or signed /view endpoints by id.
@@ -89,27 +95,36 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-const uploadLimiter = rateLimit({
+const uploadLimiter = makeLimiter({
   windowMs: 60 * 60 * 1000,
-  max: 5,
-  keyGenerator: (req) => req.user?.id || req.ip || "unknown",
-  handler: (req, _res, next) => {
-    logSecurityEvent("UPLOAD_RATE_LIMITED", {
-      userId: req.user?.id,
-      ip: req.ip,
-    });
-    next(new HttpError(429, "Upload limit reached. Try again later.", "too_many_uploads"));
-  },
+  max: 30,
+  perUser: true,
+  message: "Upload limit reached. Try again later.",
 });
 
-const transitionLimiter = rateLimit({
+const transitionLimiter = makeLimiter({
   windowMs: 60_000,
   max: 30,
-  keyGenerator: (req) => req.user?.id || req.ip || "unknown",
-  message: { error: "too_many_requests", message: "Slow down." },
+  perUser: true,
+  message: "Slow down.",
 });
 
 export const tasksRouter = Router();
+
+const TASK_STATUSES = [
+  "UNASSIGNED",
+  "ASSIGNED",
+  "IN_PROGRESS",
+  "BLOCKED",
+  "REVIEW",
+  "COMPLETED",
+] as const;
+
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === "string" ? Number.parseInt(value, 10) : Number.NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(n, min), max);
+}
 tasksRouter.use(requireAuth);
 
 tasksRouter.get(
@@ -123,7 +138,9 @@ tasksRouter.get(
       ];
     }
     if (typeof req.query.status === "string") {
-      where.status = req.query.status as Prisma.TaskWhereInput["status"];
+      const status = TASK_STATUSES.find((st) => st === req.query.status);
+      if (!status) throw new HttpError(400, "Invalid status filter", "invalid_request");
+      where.status = status;
     }
 
     // FIXED: Only Admin, Dean, or Deputy can override the office scope
@@ -152,8 +169,8 @@ tasksRouter.get(
       ];
     }
 
-    const take = Math.min(Number(req.query.take ?? 100), 200);
-    const skip = Number(req.query.skip ?? 0);
+    const take = clampInt(req.query.take, 100, 1, 200);
+    const skip = clampInt(req.query.skip, 0, 0, 100_000);
     // Scope is AND-ed in last so no filter above can widen what the caller is allowed to see.
     const scoped: Prisma.TaskWhereInput = { AND: [taskScopeFor(req.user!), where] };
     const [data, total] = await Promise.all([
@@ -187,8 +204,17 @@ tasksRouter.get(
       ];
     }
 
+    // Bounded: the board shows open work plus recently completed tasks, never the whole history.
+    const recentCompletion = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const tasks = await prisma.task.findMany({
-      where: { AND: [taskScopeFor(req.user!), where] },
+      where: {
+        AND: [
+          taskScopeFor(req.user!),
+          where,
+          { OR: [{ status: { not: "COMPLETED" } }, { updatedAt: { gte: recentCompletion } }] },
+        ],
+      },
+      take: 1000,
       orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
       include: {
         owner: { select: { id: true, fullName: true } },
@@ -213,6 +239,7 @@ tasksRouter.get(
 
 tasksRouter.post(
   "/",
+  requireRole(...TASK_CREATOR_ROLES),
   asyncHandler(async (req, res) => {
     const input = createTaskSchema.parse(req.body);
     const task = await createTask(req.user!, input);
@@ -225,7 +252,6 @@ tasksRouter.post(
         link: `/tasks/${task.id}`,
       });
     }
-    notificationBus.emit("board-changed");
 
     res.status(201).json({ data: task });
   }),
@@ -264,20 +290,8 @@ tasksRouter.get(
 
 const updateTaskSchema = z
   .object({
-    title: z
-      .string()
-      .trim()
-      .min(3)
-      .max(200)
-      .transform((val) => xss(val))
-      .optional(),
-    description: z
-      .string()
-      .trim()
-      .max(5000)
-      .transform((val) => xss(val))
-      .nullable()
-      .optional(),
+    title: z.string().trim().min(3).max(200).optional(),
+    description: z.string().trim().max(5000).nullable().optional(),
     categoryId: z.string().min(1).optional(),
     officeId: z.string().min(1).optional(),
     priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
@@ -287,6 +301,9 @@ const updateTaskSchema = z
 
 tasksRouter.patch(
   "/:id",
+  // Editing task details (deadline, priority, office...) is a leadership action; owners and
+  // delegates move tasks through the workflow instead of rewriting their own deadlines.
+  requireRole("DEAN", "DEPUTY"),
   asyncHandler(async (req, res) => {
     const id = pathParam(req, "id");
     const task = await prisma.task.findUnique({ where: { id }, include: { delegations: true } });
@@ -302,14 +319,30 @@ tasksRouter.patch(
     }
 
     const input = updateTaskSchema.parse(req.body);
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    for (const key of Object.keys(input) as (keyof typeof input)[]) {
+      const before = task[key as keyof typeof task];
+      const after = input[key];
+      if (JSON.stringify(before) !== JSON.stringify(after))
+        changes[key] = { from: before, to: after };
+    }
+
     const updated = await prisma.task.update({ where: { id }, data: input });
     await prisma.taskEvent.create({
       data: {
         taskId: id,
         actorId: req.user!.id,
         type: "STATUS_CHANGED",
-        note: "Details updated",
+        note: `Details updated: ${Object.keys(changes).join(", ") || "no change"}`,
       },
+    });
+    await writeAudit({
+      actorId: req.user!.id,
+      action: "task.updated",
+      entityType: "Task",
+      entityId: id,
+      meta: { changes: JSON.parse(JSON.stringify(changes)) },
+      req,
     });
 
     notificationBus.emit("board-changed");
@@ -338,16 +371,6 @@ tasksRouter.post(
     const input = assignTaskSchema.parse(req.body);
     const updated = await assignTask(req.user!, id, input);
 
-    if (updated.ownerId) {
-      notificationBus.emit(`user:${updated.ownerId}`, {
-        type: "info",
-        title: "Task Assigned",
-        message: `You have been assigned to ${updated.title}`,
-        link: `/tasks/${updated.id}`,
-      });
-    }
-    notificationBus.emit("board-changed");
-
     res.json({ data: updated });
   }),
 );
@@ -370,6 +393,13 @@ tasksRouter.post(
     }
 
     const input = transitionSchema.parse(req.body);
+    if (input.to === "COMPLETED" && req.user!.impersonatedById) {
+      throw new HttpError(
+        403,
+        "Not allowed while impersonating another user",
+        "impersonation_blocked",
+      );
+    }
     const updated = await transitionTask(req.user!, id, input);
 
     if (updated.status === "REVIEW") {
@@ -388,8 +418,6 @@ tasksRouter.post(
       });
     }
 
-    notificationBus.emit("board-changed");
-
     res.json({ data: updated });
   }),
 );
@@ -406,13 +434,6 @@ tasksRouter.post(
   asyncHandler(async (req, res) => {
     const input = delegateSchema.parse(req.body);
     const d = await delegateTask(req.user!, pathParam(req, "id"), input);
-
-    notificationBus.emit(`user:${input.delegateId}`, {
-      type: "info",
-      title: "New Delegation",
-      message: `You have received a delegated task.`,
-      link: `/delegations`,
-    });
 
     res.status(201).json({ data: d });
   }),
@@ -743,6 +764,13 @@ tasksPublicRouter.get(
     if (decoded.attachmentId !== attachmentId) {
       throw new HttpError(403, "Token does not match attachment", "forbidden");
     }
+
+    // The link is only as good as the account that requested it: deactivated users lose it.
+    const issuer = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { active: true },
+    });
+    if (!issuer?.active) throw new HttpError(401, "Invalid or expired link", "invalid_token");
 
     const attachment = await prisma.attachment.findUnique({ where: { id: attachmentId } });
     if (!attachment || attachment.taskId !== taskId) {

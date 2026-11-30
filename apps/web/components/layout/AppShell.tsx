@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { PoweredBy } from "./PoweredBy";
 import { Logo } from "../ui/Logo";
+import { safeImageUrl } from "@/lib/safe-url";
 import { PreferencesProvider, usePreferences } from "@/lib/preferences";
 import { RealtimeProvider } from "@/lib/realtime";
 import { LANGUAGES, type TranslationKey } from "@/lib/i18n";
@@ -18,7 +19,6 @@ import {
   CheckSquare,
   ClipboardCheck,
   FileText,
-  Gauge,
   BarChart3,
   Users,
   HelpCircle,
@@ -99,12 +99,6 @@ const ACADEMIC_NAV: NavItem[] = [
     roles: ["DEAN", "DEPUTY", "FACULTY_COORDINATOR", "LABS_COORDINATOR"],
   },
   {
-    href: "/dashboard",
-    labelKey: "nav.dashboard",
-    icon: Gauge,
-    roles: ["DEAN", "DEPUTY", "ADMINISTRATOR", "FACULTY_COORDINATOR", "LABS_COORDINATOR"],
-  },
-  {
     href: "/reports",
     labelKey: "nav.reports",
     icon: BarChart3,
@@ -144,7 +138,8 @@ function hexToRgb(hex: string) {
 
 // Google Drive "share" links are HTML pages, not images. Convert them to a loadable image URL.
 // (File must be shared as "Anyone with the link".)
-function resolveLogoUrl(url?: string | null) {
+function resolveLogoUrl(rawUrl?: string | null) {
+  const url = safeImageUrl(rawUrl);
   if (!url) return DEFAULT_LOGO;
 
   try {
@@ -253,7 +248,7 @@ function ShellInner({
   const isAdminRole = ["DEAN", "DEPUTY", "ADMINISTRATOR"].includes(user.role);
   const mobileDock: NavItem[] = isSysAdmin
     ? [
-        { href: "/dashboard", labelKey: "nav.dashboard", icon: Gauge, roles: ["ALL"] },
+        { href: "/reports", labelKey: "nav.reports", icon: BarChart3, roles: ["ALL"] },
         { href: "/admin/users", labelKey: "nav.users", icon: Users, roles: ["ALL"] },
         { href: "/support", labelKey: "menu.support", icon: Ticket, roles: ["ALL"] },
       ]
@@ -671,8 +666,11 @@ function ShellInner({
               className="hidden sm:flex items-center gap-2 rounded-lg border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-medium text-[#94A3B8] hover:text-white hover:border-[#475569] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <Search size={14} /> <span>Search...</span>{" "}
-              <kbd className="hidden sm:inline-flex h-5 items-center rounded border border-[#334155] bg-[#0F172A] px-1.5 font-mono text-[10px] font-bold">
-                ⌘K
+              <kbd
+                suppressHydrationWarning
+                className="hidden sm:inline-flex h-5 items-center rounded border border-[#334155] bg-[#0F172A] px-1.5 font-mono text-[10px] font-bold"
+              >
+                {"\u2318K"}
               </kbd>
             </button>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { safeInternalLink } from "@/lib/safe-url";
 
 type NotificationPayload = {
   type: string;
@@ -47,7 +48,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         es.addEventListener("notification", (event) => {
           try {
             const data = JSON.parse((event as MessageEvent).data) as NotificationPayload;
-            setNotifications((prev) => [data, ...prev].slice(0, 20));
+            const link = safeInternalLink(data.link);
+            const safe: NotificationPayload = { ...data, link: link ?? undefined };
+            setNotifications((prev) => [safe, ...prev].slice(0, 20));
             setUnreadCount((prev) => prev + 1);
           } catch {
             /* ignore */

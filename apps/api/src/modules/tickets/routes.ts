@@ -8,7 +8,12 @@ import { prisma } from "../../lib/prisma";
 import { requireAuth } from "../../middleware/auth";
 import { asyncHandler } from "../../middleware/async";
 import { HttpError } from "../../middleware/errors";
-import { uploadAttachment, validateFileMagicBytes } from "../../middleware/upload";
+import {
+  uploadAttachment,
+  validateFileMagicBytes,
+  assertStorageAvailable,
+} from "../../middleware/upload";
+import { ticketLimiter } from "../../middleware/rateLimiter";
 
 // Fixed: Save to public/uploads so they are served by express.static("public")
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
@@ -27,6 +32,7 @@ const MIME_TO_EXT = new Map<string, string>([
 ]);
 
 async function persistUpload(file: Express.Multer.File): Promise<string> {
+  await assertStorageAvailable(file.size);
   const sniffed = await validateFileMagicBytes(file.buffer);
   const ext = MIME_TO_EXT.get(sniffed.mime) ?? ".bin";
   const name = `${crypto.randomBytes(16).toString("hex")}${ext}`;
@@ -124,6 +130,7 @@ const createTicketSchema = z.object({
 
 ticketsRouter.post(
   "/",
+  ticketLimiter,
   uploadAttachment.single("image"),
   asyncHandler(async (req, res) => {
     const input = createTicketSchema.parse(req.body);
@@ -153,6 +160,7 @@ const replySchema = z.object({
 
 ticketsRouter.post(
   "/:id/reply",
+  ticketLimiter,
   uploadAttachment.single("image"),
   asyncHandler(async (req, res) => {
     const ticketId = req.params.id;

@@ -5,11 +5,20 @@ import { notificationBus } from "../../lib/events";
 
 export const notificationsRouter = Router();
 
+const MAX_SSE_PER_USER = 5;
+const sseCounts = new Map<string, number>();
+
 notificationsRouter.get(
   "/stream",
   requireAuth,
   asyncHandler(async (req, res) => {
     const userId = req.user!.id;
+    const open = sseCounts.get(userId) ?? 0;
+    if (open >= MAX_SSE_PER_USER) {
+      res.status(429).json({ error: "too_many_requests", message: "Too many open streams" });
+      return;
+    }
+    sseCounts.set(userId, open + 1);
 
     // 1. Set production-ready SSE headers
     res.setHeader("Content-Type", "text/event-stream");
@@ -44,6 +53,9 @@ notificationsRouter.get(
     // 6. Cleanup on disconnect to prevent memory leaks
     req.on("close", () => {
       clearInterval(heartbeat);
+      const n = (sseCounts.get(userId) ?? 1) - 1;
+      if (n <= 0) sseCounts.delete(userId);
+      else sseCounts.set(userId, n);
       notificationBus.off(`user:${userId}`, onNotification);
       notificationBus.off("board-changed", onBoardChanged);
       res.end();

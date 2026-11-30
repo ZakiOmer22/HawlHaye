@@ -1,41 +1,45 @@
-import rateLimit from "express-rate-limit";
+import { makeLimiter } from "../lib/rate-limit";
 
-// Global API Limiter
-// 5000 requests per 15 mins is safe for real-time polling apps
-export const globalLimiter = rateLimit({
+// Global API limiter: 5000 requests / 15 min is safe for real-time polling apps.
+export const globalLimiter = makeLimiter({
   windowMs: 15 * 60 * 1000,
   max: 5000,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: () => process.env.NODE_ENV === "test",
-  message: {
-    error: "too_many_requests",
-    message: "You have made too many requests. Please wait a few minutes and try again.",
-  },
+  message: "You have made too many requests. Please wait a few minutes and try again.",
 });
 
-// Auth Limiter (Strict - prevents brute force)
-export const authLimiter = rateLimit({
+// Brute-force protection for unauthenticated auth endpoints.
+export const authLimiter = makeLimiter({
   windowMs: 15 * 60 * 1000,
   max: 15,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: () => process.env.NODE_ENV === "test",
-  message: {
-    error: "too_many_requests",
-    message: "Too many authentication attempts. Please try again in 15 minutes.",
-  },
+  message: "Too many authentication attempts. Please try again in 15 minutes.",
 });
 
-// Heavy Action Limiter (Very Strict - prevents spam)
-export const strictLimiter = rateLimit({
+// Heavy / spam-prone actions (e.g. contact form).
+export const strictLimiter = makeLimiter({
   windowMs: 60 * 60 * 1000,
   max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: () => process.env.NODE_ENV === "test",
-  message: {
-    error: "too_many_requests",
-    message: "You have exceeded the limit for this action. Please try again later.",
-  },
+  message: "You have exceeded the limit for this action. Please try again later.",
+});
+
+// Re-entering the account password for a sensitive action (2FA, passkeys): counted per user.
+export const passwordConfirmLimiter = makeLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  perUser: true,
+  message: "Too many attempts. Please try again in 15 minutes.",
+});
+
+// Ticket / reply creation with optional image upload: counted per user.
+export const ticketLimiter = makeLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 30,
+  perUser: true,
+  message: "You are creating tickets too quickly. Please try again later.",
+});
+
+// Unauthenticated passkey endpoints.
+export const passkeyLoginLimiter = makeLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: "Too many sign-in attempts. Please try again in 15 minutes.",
 });

@@ -8,10 +8,12 @@ import {
 import type { AuthenticatorTransport } from "@simplewebauthn/server";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
-import { requireAuth } from "../../middleware/auth";
+import { requireAuth, blockWhileImpersonating } from "../../middleware/auth";
+import { passwordConfirmLimiter, passkeyLoginLimiter } from "../../middleware/rateLimiter";
 import { HttpError } from "../../middleware/errors";
 import { env } from "../../config/env";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+import { z } from "zod";
 import { setSessionCookie, setCsrfCookie } from "../../lib/cookies";
 import { generateToken, hashToken } from "../../lib/tokens";
 import { logSecurityEvent } from "../../lib/security";
@@ -26,6 +28,20 @@ const expectedOrigin = env.WEB_ORIGIN;
 // Challenges expire after 5 minutes
 const CHALLENGE_TTL_MS = 5 * 60_000;
 
+/** Max simultaneously valid login challenges per user (stops an unauthenticated caller from clobbering them). */
+const MAX_PENDING_CHALLENGES = 5;
+
+const loginOptionsSchema = z
+  .object({ email: z.string().trim().toLowerCase().email().max(254) })
+  .strict();
+
+/** Stable fake credential id for unknown emails so /login/options looks identical for everyone. */
+function fakeCredentialId(email: string): string {
+  return createHmac("sha256", env.SESSION_SECRET)
+    .update(`fake-passkey:${email}`)
+    .digest("base64url");
+}
+
 export const passkeysRouter = Router();
 
 // ── REGISTER ────────────────────────────────────────────────
@@ -33,6 +49,8 @@ export const passkeysRouter = Router();
 passkeysRouter.get(
   "/register/options",
   requireAuth,
+  blockWhileImpersonating,
+  passwordConfirmLimiter,
   asyncHandler(async (req, res) => {
     // Require password confirmation via header
     const password = req.headers["x-confirm-password"];
@@ -100,33 +118,42 @@ passkeysRouter.get(
 passkeysRouter.post(
   "/register/verify",
   requireAuth,
+  blockWhileImpersonating,
   asyncHandler(async (req, res) => {
     const { body } = req;
-    const expectedChallenge = await prisma.passkeyChallenge.findFirst({
-      where: { userId: req.user!.id },
-      orderBy: { createdAt: "desc" },
-    });
+    // Unauthenticated /login/options calls add challenges to the same table, so try the few newest.
+    const candidates = (
+      await prisma.passkeyChallenge.findMany({
+        where: { userId: req.user!.id },
+        orderBy: { createdAt: "desc" },
+        take: MAX_PENDING_CHALLENGES,
+      })
+    ).filter((c) => Date.now() - c.createdAt.getTime() <= CHALLENGE_TTL_MS);
 
-    if (!expectedChallenge) throw new HttpError(400, "Challenge not found", "invalid_request");
+    if (candidates.length === 0)
+      throw new HttpError(400, "Challenge not found or expired", "invalid_request");
 
-    // Check challenge expiry
-    if (Date.now() - expectedChallenge.createdAt.getTime() > CHALLENGE_TTL_MS) {
-      await prisma.passkeyChallenge.delete({ where: { id: expectedChallenge.id } });
-      throw new HttpError(400, "Challenge expired", "invalid_request");
+    let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>> | undefined;
+    for (const candidate of candidates) {
+      try {
+        const v = await verifyRegistrationResponse({
+          response: body,
+          expectedChallenge: candidate.challenge,
+          expectedOrigin,
+          expectedRPID: rpID,
+          requireUserVerification: true,
+        });
+        if (v.verified) {
+          verification = v;
+          break;
+        }
+      } catch {
+        /* try the next pending challenge */
+      }
     }
-
-    let verification;
-    try {
-      verification = await verifyRegistrationResponse({
-        response: body,
-        expectedChallenge: expectedChallenge.challenge,
-        expectedOrigin,
-        expectedRPID: rpID,
-        requireUserVerification: true,
-      });
-    } catch (error) {
-      logger.error({ error }, "Passkey registration verification failed");
-      throw new HttpError(400, (error as Error).message, "invalid_passkey");
+    if (!verification) {
+      logger.warn({ userId: req.user!.id }, "Passkey registration verification failed");
+      throw new HttpError(400, "Passkey registration could not be verified", "invalid_passkey");
     }
 
     const { verified, registrationInfo } = verification;
@@ -146,7 +173,7 @@ passkeysRouter.post(
           transports: body.response.transports?.join(",") || "",
         },
       }),
-      prisma.passkeyChallenge.delete({ where: { id: expectedChallenge.id } }),
+      prisma.passkeyChallenge.deleteMany({ where: { userId: req.user!.id } }),
     ]);
 
     await writeAudit({
@@ -166,9 +193,9 @@ passkeysRouter.post(
 
 passkeysRouter.post(
   "/login/options",
+  passkeyLoginLimiter,
   asyncHandler(async (req, res) => {
-    const { email } = req.body;
-    if (!email) throw new HttpError(400, "Email required", "invalid_request");
+    const { email } = loginOptionsSchema.parse(req.body);
 
     const user = await prisma.user.findUnique({
       where: { email },
@@ -177,39 +204,51 @@ passkeysRouter.post(
 
     const hasPasskeys = !!(user && user.passkeys.length > 0);
 
-    // Always return a challenge with the same shape, regardless of whether the user exists
-    // This prevents enumeration: the response looks identical for all emails
+    // Identical shape for every email: unknown users (and users without passkeys) get one
+    // stable fake credential, so the response does not reveal whether an account exists.
     const options = await generateAuthenticationOptions({
       rpID,
       allowCredentials: hasPasskeys
         ? user!.passkeys.map((pk) => ({
             id: pk.credentialID,
-            type: "public-key",
             transports: pk.transports
               ? (pk.transports.split(",") as AuthenticatorTransport[])
               : undefined,
           }))
-        : [],
+        : [{ id: fakeCredentialId(email), transports: ["internal"] }],
       userVerification: "required",
     });
 
-    // Only store the challenge if the user actually has passkeys registered
     if (hasPasskeys) {
-      await prisma.passkeyChallenge.deleteMany({ where: { userId: user!.id } });
-      await prisma.passkeyChallenge.create({
-        data: { userId: user!.id, challenge: options.challenge },
+      const userId = user!.id;
+      await prisma.passkeyChallenge.deleteMany({
+        where: { userId, createdAt: { lt: new Date(Date.now() - CHALLENGE_TTL_MS) } },
       });
+      await prisma.passkeyChallenge.create({ data: { userId, challenge: options.challenge } });
+      // Keep only the newest few so this endpoint cannot grow the table or evict a victim's challenge.
+      const stale = await prisma.passkeyChallenge.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        skip: MAX_PENDING_CHALLENGES,
+        select: { id: true },
+      });
+      if (stale.length > 0) {
+        await prisma.passkeyChallenge.deleteMany({ where: { id: { in: stale.map((c) => c.id) } } });
+      }
     }
 
     res.json({ data: options });
   }),
 );
 
+const loginVerifySchema = z.object({ id: z.string().min(1).max(1024) }).passthrough();
+
 passkeysRouter.post(
   "/login/verify",
+  passkeyLoginLimiter,
   asyncHandler(async (req, res) => {
-    const { body } = req;
-    const credentialID = body.id;
+    const body = req.body;
+    const { id: credentialID } = loginVerifySchema.parse(body);
 
     const passkey = await prisma.passkey.findUnique({
       where: { credentialID },
@@ -219,18 +258,15 @@ passkeysRouter.post(
     // Generic error for all failure cases to prevent enumeration
     if (!passkey) throw new HttpError(401, "Authentication failed", "invalid_credentials");
 
-    const expectedChallenge = await prisma.passkeyChallenge.findFirst({
-      where: { userId: passkey.userId },
-      orderBy: { createdAt: "desc" },
-    });
-    if (!expectedChallenge)
+    const candidates = (
+      await prisma.passkeyChallenge.findMany({
+        where: { userId: passkey.userId },
+        orderBy: { createdAt: "desc" },
+        take: MAX_PENDING_CHALLENGES,
+      })
+    ).filter((c) => Date.now() - c.createdAt.getTime() <= CHALLENGE_TTL_MS);
+    if (candidates.length === 0)
       throw new HttpError(401, "Authentication failed", "invalid_credentials");
-
-    // Challenge expiry check
-    if (Date.now() - expectedChallenge.createdAt.getTime() > CHALLENGE_TTL_MS) {
-      await prisma.passkeyChallenge.delete({ where: { id: expectedChallenge.id } });
-      throw new HttpError(401, "Authentication failed", "invalid_credentials");
-    }
 
     // Account status checks
     if (!passkey.user.active) {
@@ -240,27 +276,31 @@ passkeysRouter.post(
       throw new HttpError(401, "Authentication failed", "invalid_credentials");
     }
 
-    let verification;
-    try {
-      verification = await verifyAuthenticationResponse({
-        response: body,
-        expectedChallenge: expectedChallenge.challenge,
-        expectedOrigin,
-        expectedRPID: rpID,
-        credential: {
-          id: passkey.credentialID,
-          publicKey: passkey.publicKey,
-          counter: passkey.counter,
-        },
-        requireUserVerification: true,
-      });
-    } catch (error) {
-      logger.error({ error }, "Passkey authentication verification failed");
+    let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>> | undefined;
+    for (const candidate of candidates) {
+      try {
+        verification = await verifyAuthenticationResponse({
+          response: body,
+          expectedChallenge: candidate.challenge,
+          expectedOrigin,
+          expectedRPID: rpID,
+          credential: {
+            id: passkey.credentialID,
+            publicKey: passkey.publicKey,
+            counter: passkey.counter,
+          },
+          requireUserVerification: true,
+        });
+        if (verification.verified) break;
+      } catch {
+        verification = undefined;
+      }
+    }
+    if (!verification?.verified) {
+      logger.warn({ userId: passkey.userId }, "Passkey authentication verification failed");
       throw new HttpError(401, "Authentication failed", "invalid_credentials");
     }
-
-    const { verified, authenticationInfo } = verification;
-    if (!verified) throw new HttpError(401, "Authentication failed", "invalid_credentials");
+    const { authenticationInfo } = verification;
 
     const settings = await getSystemSettings();
 
@@ -269,7 +309,7 @@ passkeysRouter.post(
         where: { id: passkey.id },
         data: { counter: authenticationInfo.newCounter },
       }),
-      prisma.passkeyChallenge.delete({ where: { id: expectedChallenge.id } }),
+      prisma.passkeyChallenge.deleteMany({ where: { userId: passkey.userId } }),
       prisma.user.update({
         where: { id: passkey.userId },
         data: { lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null },
@@ -278,7 +318,8 @@ passkeysRouter.post(
 
     const user = passkey.user;
     const token = generateToken();
-    const ttlMs = (settings?.sessionTimeout ?? env.SESSION_TTL_HOURS * 60) * 60_000;
+    const ceiling = env.SESSION_TTL_HOURS * 60;
+    const ttlMs = Math.min(settings?.sessionTimeout ?? ceiling, ceiling) * 60_000;
     const expiresAt = new Date(Date.now() + ttlMs);
 
     await prisma.session.create({
@@ -337,6 +378,8 @@ passkeysRouter.get(
 passkeysRouter.delete(
   "/:id",
   requireAuth,
+  blockWhileImpersonating,
+  passwordConfirmLimiter,
   asyncHandler(async (req, res) => {
     // Require password confirmation via header
     const password = req.headers["x-confirm-password"];

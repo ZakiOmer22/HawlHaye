@@ -14,8 +14,14 @@ reportsRouter.use(
 );
 
 const filterSchema = z.object({
-  from: z.string().optional(),
-  to: z.string().optional(),
+  from: z
+    .string()
+    .optional()
+    .refine((v) => !v || !Number.isNaN(new Date(v).getTime()), "Invalid date"),
+  to: z
+    .string()
+    .optional()
+    .refine((v) => !v || !Number.isNaN(new Date(v).getTime()), "Invalid date"),
   officeId: z.string().optional(),
   categoryId: z.string().optional(),
 });

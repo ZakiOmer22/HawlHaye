@@ -27,6 +27,24 @@ type SignedResponse = {
   expiresIn: number;
 };
 
+function resolveSignedUrl(raw: string, apiBase: string): string | null {
+  if (typeof raw !== "string") return null;
+  if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\")) {
+    return `${apiBase}${raw}`;
+  }
+  try {
+    const u = new URL(raw);
+    const allowed = new Set<string>();
+    if (typeof window !== "undefined") allowed.add(window.location.origin);
+    if (apiBase) allowed.add(new URL(apiBase).origin);
+    if (!allowed.has(u.origin)) return null;
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function AttachmentViewer({
   taskId,
   attachments,
@@ -66,12 +84,13 @@ export function AttachmentViewer({
         { method: "POST" },
       );
       const base = process.env.NEXT_PUBLIC_API_URL ?? "";
-      setSigned({
-        ...r.data,
-        url: r.data.url.startsWith("http") ? r.data.url : `${base}${r.data.url}`,
-      });
+      const resolved = resolveSignedUrl(r.data.url, base);
+      if (!resolved) throw new Error("Invalid attachment URL");
+      setSigned({ ...r.data, url: resolved });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Failed to load attachment");
+      setError(
+        e instanceof ApiError || e instanceof Error ? e.message : "Failed to load attachment",
+      );
     } finally {
       setLoading(false);
     }
@@ -215,6 +234,7 @@ export function AttachmentViewer({
           <iframe
             src={signed.url}
             title={current.fileName}
+            referrerPolicy="no-referrer"
             className="h-full w-full max-w-5xl bg-white rounded-lg shadow-2xl"
           />
         ) : (

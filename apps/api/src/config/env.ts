@@ -44,14 +44,58 @@ const schema = z.object({
   // ── New: CSRF + audit chain ─────────────────────────────────
   CSRF_SECRET: z.string().min(32),
   AUDIT_CHAIN_SECRET: z.string().min(32),
+
+  // ── Optional: key for encrypting TOTP secrets at rest (derived from SESSION_SECRET if unset)
+  TWOFA_ENCRYPTION_KEY: z.string().min(32).optional(),
 });
 
 export type Env = z.infer<typeof schema>;
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "db", "postgres"]);
+const DEV_FALLBACK_KEYS = ["SESSION_SECRET", "CSRF_SECRET", "AUDIT_CHAIN_SECRET"] as const;
+
+function hostOf(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The dev fallbacks below are PUBLIC values. Refuse to use them whenever the environment looks
+ * like a real deployment (NODE_ENV forgotten on a server): a remote database or an https origin.
+ */
+function assertNoDevSecretsOnRealDeployment(source: NodeJS.ProcessEnv): void {
+  if (source.NODE_ENV === "test") return;
+  const dbHost = hostOf(source.DATABASE_URL);
+  const webHost = hostOf(source.WEB_ORIGIN);
+  const looksReal =
+    (dbHost !== null && !LOCAL_HOSTS.has(dbHost)) ||
+    (webHost !== null && !LOCAL_HOSTS.has(webHost) && source.WEB_ORIGIN?.startsWith("https://"));
+  if (!looksReal) return;
+  const missing = DEV_FALLBACK_KEYS.filter((k) => !source[k]);
+  if (missing.length > 0 || !source.NODE_ENV) {
+    throw new Error(
+      "Refusing to start: this looks like a real deployment (remote DATABASE_URL / https " +
+        "WEB_ORIGIN) but " +
+        (!source.NODE_ENV ? "NODE_ENV is not set" : `${missing.join(", ")} not set`) +
+        ". Set NODE_ENV=production and real secrets; public dev defaults are never used here.",
+    );
+  }
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const isProd = source.NODE_ENV === "production";
+  if (!isProd) assertNoDevSecretsOnRealDeployment(source);
   const withDefaults = isProd
-    ? source
+    ? {
+        // Production sits behind a reverse proxy (Caddy / Render / Vercel): trust one hop unless
+        // told otherwise, otherwise every user shares the proxy's IP for rate limits and audit.
+        TRUST_PROXY: "1",
+        ...source,
+      }
     : {
         // Dev-only fallbacks — real values from .env always win
         WEB_ORIGIN: "http://localhost:3000",

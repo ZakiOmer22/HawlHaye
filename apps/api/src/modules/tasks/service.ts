@@ -1,5 +1,5 @@
 // apps/api/src/modules/tasks/service.ts
-import type { Prisma, Task } from "@prisma/client";
+import type { Prisma, Task } from "../../generated/prisma/client";
 import type { Request } from "express"; // Import Request type
 import { canTransition, COORDINATORS_CAN_ASSIGN } from "@hawl/shared";
 import { prisma } from "../../lib/prisma";
@@ -100,12 +100,28 @@ async function assertCanAssignTo(actor: AuthedUser, ownerId: string): Promise<vo
 
 async function nextTaskCode(tx: Prisma.TransactionClient): Promise<string> {
   const year = new Date().getFullYear();
-  const seq = await tx.taskCodeSequence.upsert({
-    where: { year },
-    create: { year, lastSeq: 1 },
-    update: { lastSeq: { increment: 1 } },
+  const prefix = `CECIT-${year}-`;
+  const taskClient = tx as unknown as {
+    task: {
+      findMany(args: {
+        where: { code: { startsWith: string } };
+        select: { code: true };
+      }): Promise<{ code: string }[]>;
+    };
+  };
+  const tasks = await taskClient.task.findMany({
+    where: { code: { startsWith: prefix } },
+    select: { code: true },
   });
-  return `CECIT-${year}-${String(seq.lastSeq).padStart(3, "0")}`;
+
+  let lastSeq = 0;
+  for (const task of tasks) {
+    const suffix = task.code.slice(prefix.length);
+    const seq = Number.parseInt(suffix, 10);
+    if (Number.isFinite(seq)) lastSeq = Math.max(lastSeq, seq);
+  }
+
+  return `${prefix}${String(lastSeq + 1).padStart(3, "0")}`;
 }
 
 export type CreateTaskInputInternal = {

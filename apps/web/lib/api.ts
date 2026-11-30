@@ -92,6 +92,18 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+/**
+ * Multipart upload helper. Same-origin, CSRF-protected, shared error handling.
+ * Does NOT set Content-Type so the browser adds the multipart boundary.
+ */
+export function apiUpload<T>(
+  path: string,
+  formData: FormData,
+  init: Omit<RequestInit, "body" | "method"> = {},
+): Promise<T> {
+  return api<T>(path, { ...init, method: "POST", body: formData });
+}
+
 export function isAuthError(err: unknown): err is ApiError {
   return (
     err instanceof ApiError &&

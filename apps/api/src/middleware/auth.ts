@@ -25,6 +25,7 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
       revokedAt: true,
       expiresAt: true,
       lastSeenAt: true,
+      impersonatedById: true,
       user: {
         select: {
           id: true,
@@ -67,6 +68,7 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
     email: session.user.email,
     role: session.user.role,
     officeId: session.user.officeId,
+    impersonatedById: session.impersonatedById ?? null,
   };
 
   if (session.user.mustChangePassword) {
@@ -80,3 +82,13 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
 
   next();
 });
+
+/** Sensitive actions (credentials, 2FA, approvals) are never allowed from an impersonated session. */
+export const blockWhileImpersonating: RequestHandler = (req, _res, next) => {
+  if (req.user?.impersonatedById) {
+    return next(
+      new HttpError(403, "Not allowed while impersonating another user", "impersonation_blocked"),
+    );
+  }
+  next();
+};

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, apiUpload, ApiError } from "@/lib/api";
+import { safeImageUrl } from "@/lib/safe-url";
 import { usePreferences } from "@/lib/preferences";
 import {
   Settings,
@@ -169,21 +170,7 @@ export default function GlobalSettingsPage() {
       const formData = new FormData();
       formData.append("logo", file);
 
-      // USE NATIVE FETCH TO PREVENT JSON CONTENT-TYPE HEADER CONFLICT
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1"}/admin/settings/logo`,
-        {
-          method: "POST",
-          body: formData,
-          credentials: "include", // send cookies
-        },
-      );
-
-      if (!res.ok) {
-        throw new Error("Upload failed");
-      }
-
-      const json = await res.json();
+      const json = await apiUpload<{ data: { logoUrl: string } }>("/admin/settings/logo", formData);
       setData((prev) => (prev ? { ...prev, logoUrl: json.data.logoUrl } : null));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to upload logo.");
@@ -319,9 +306,9 @@ export default function GlobalSettingsPage() {
                       <div className="flex flex-col gap-4">
                         <div className="flex items-center gap-4">
                           <div className="h-16 w-16 rounded-xl border border-border bg-app flex items-center justify-center overflow-hidden shrink-0">
-                            {data.logoUrl ? (
+                            {safeImageUrl(data.logoUrl) ? (
                               <img
-                                src={data.logoUrl}
+                                src={safeImageUrl(data.logoUrl) ?? undefined}
                                 alt="Logo"
                                 className="h-full w-full object-contain p-1"
                               />

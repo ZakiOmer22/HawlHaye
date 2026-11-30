@@ -1,8 +1,20 @@
-# Production-like stack
+# Production-like stack.
+# Run with:  docker compose --env-file ../.env -f infra/docker-compose.yml up -d
+# Secrets are passed explicitly per service (no blanket env_file) and the stack
+# refuses to start if a required secret is missing.
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+
 services:
   caddy:
+    <<: *hardening
     image: caddy:2-alpine
-    restart: unless-stopped
+    # Binding :80/:443 needs this single capability once everything else is dropped.
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: ["/tmp"]
     ports: ["80:80", "443:443"]
     environment:
       # Fallback to 'localhost' if HAWL_DOMAIN is missing in .env
@@ -12,45 +24,107 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [web, api]
+    deploy:
+      resources:
+        limits: { memory: 256M, cpus: "0.50" }
     networks:
       - hawl_internal
 
   web:
+    <<: *hardening
     build: { context: .., dockerfile: infra/Dockerfile.web }
-    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Next.js may write its image/data cache at runtime
+      - /repo/apps/web/.next/cache:uid=10001,gid=10001
     environment:
+      NODE_ENV: production
       NEXT_PUBLIC_API_URL: https://${HAWL_DOMAIN:-localhost}
     depends_on: [api]
+    deploy:
+      resources:
+        limits: { memory: 512M, cpus: "0.75" }
     networks:
       - hawl_internal
 
   api:
+    <<: *hardening
     build: { context: .., dockerfile: infra/Dockerfile.api }
-    restart: unless-stopped
-    env_file: ../.env
+    read_only: true
+    tmpfs: ["/tmp"]
     environment:
       NODE_ENV: production
-      # OVERRIDE DATABASE_URL: Point to 'db' container instead of 127.0.0.1
-      DATABASE_URL: postgresql://${POSTGRES_USER:-hawl}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-hawl}?schema=public
-      DIRECT_URL: postgresql://${POSTGRES_USER:-hawl}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-hawl}?schema=public
+      # Required secrets: compose aborts if they are unset/empty.
+      WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      CSRF_SECRET: ${CSRF_SECRET:?set CSRF_SECRET in .env}
+      AUDIT_CHAIN_SECRET: ${AUDIT_CHAIN_SECRET:?set AUDIT_CHAIN_SECRET in .env}
+      # Points at the 'db' container (not 127.0.0.1). Uses the owner role by default;
+      # see apps/api/prisma/sql/README.md to switch the runtime to hawl_app.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-hawl}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-hawl}?schema=public
+      # Behind Caddy: 1 hop, so rate limiting / audit logs see the real client IP.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      # Optional values: keys with no value are passed through only when set in .env / the shell
+      # (avoids injecting empty strings into numeric/optional zod fields).
+      ALLOWED_ORIGINS:
+      TWOFA_ENCRYPTION_KEY:
+      SESSION_TTL_HOURS:
+      SESSION_COOKIE_NAME:
+      INVITE_TTL_HOURS:
+      LOGIN_MAX_ATTEMPTS:
+      LOGIN_LOCKOUT_MINUTES:
+      IDLE_TIMEOUT_MINUTES:
+      PASSWORD_RESET_TTL_MINUTES:
+      LEADERSHIP_2FA_GRACE_DAYS:
+      SMTP_HOST:
+      SMTP_PORT:
+      SMTP_SECURE:
+      SMTP_USER:
+      SMTP_PASS:
+      SMTP_FROM:
+      ADMIN_EMAIL:
+      REDIS_URL:
+      UPTIMEROBOT_API_KEY:
+      UPTIMEROBOT_STATUS_PAGE_URL:
+      SENTRY_DSN_API:
+      APP_VERSION:
     volumes:
-      # Mount the uploads volume so attachments survive container restarts
+      # Writable upload locations (cwd-relative in the app); everything else is read-only.
       - hawl_uploads:/repo/apps/api/uploads
+      - hawl_public_uploads:/repo/apps/api/public/uploads
     depends_on:
       db: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { memory: 768M, cpus: "1.00" }
     networks:
       - hawl_internal
 
   db:
+    <<: *hardening
     image: postgres:16-alpine
-    restart: unless-stopped
-    env_file: ../.env
+    # Entrypoint starts as root, chowns PGDATA and drops to 'postgres' (gosu), so these
+    # caps are re-added; everything else stays dropped.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    # read_only works for postgres as long as the socket dir and /tmp are tmpfs;
+    # PGDATA is the writable named volume.
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
+    # No `ports:` on purpose: the database is reachable only on hawl_internal.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hawl}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-hawl}
     volumes: [hawl_db:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-hawl}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits: { memory: 768M, cpus: "1.00" }
     networks:
       - hawl_internal
 
@@ -59,6 +133,7 @@ volumes:
   caddy_config:
   hawl_db:
   hawl_uploads:
+  hawl_public_uploads:
 
 networks:
   hawl_internal:

@@ -4,21 +4,21 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 // errors.ts imports the generated Prisma client and the app logger; neither is needed here.
-vi.mock("@prisma/client", () => ({
+vi.mock("../generated/prisma/client", () => ({
   Prisma: {
     PrismaClientKnownRequestError: class PrismaClientKnownRequestError extends Error {
-      constructor(
-        message: string,
-        public code: string,
-      ) {
+      constructor(message: string, params: { code: string; clientVersion: string }) {
         super(message);
+        this.code = params.code;
       }
+
+      code: string;
     },
   },
 }));
 vi.mock("../lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
-import { Prisma } from "@prisma/client";
+import { Prisma } from "../generated/prisma/client";
 import { HttpError, errorHandler, notFound } from "./errors";
 
 function build(setup: (app: express.Express) => void) {
@@ -51,7 +51,7 @@ describe("errorHandler", () => {
       a.get("/p", () => {
         throw new Prisma.PrismaClientKnownRequestError(
           "Unique constraint failed on the fields: (`passwordHash`)",
-          "P9999",
+          { code: "P9999", clientVersion: "test" },
         );
       }),
     );
@@ -69,7 +69,10 @@ describe("errorHandler", () => {
         z.object({ email: z.string().email() }).parse({ email: "nope" });
       });
       a.get("/dup", () => {
-        throw new Prisma.PrismaClientKnownRequestError("dup", "P2002");
+        throw new Prisma.PrismaClientKnownRequestError("dup", {
+          code: "P2002",
+          clientVersion: "test",
+        });
       });
     });
 

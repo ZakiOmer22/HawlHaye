@@ -14,7 +14,6 @@ backups/
 *.tsbuildinfo
 infra/.env
 results.sarif
-results.sarif
 sbom.json
 
 # Local DB dumps — never commit
@@ -23,6 +22,5 @@ local_data.sql
 
 # Local API test runs (contain credentials)
 postman-tests/
-
-# Local API test runs (contain credentials)
-postman-tests/
+apps/api/src/generated/
+hawl-backup.sql

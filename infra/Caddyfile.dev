@@ -1,0 +1,47 @@
+# DEV-ONLY variant of infra/Caddyfile (internal CA via local_certs). Do not deploy to production.
+# Use: mount this file over /etc/caddy/Caddyfile in a local compose override.
+{
+	email admin@cecit.edu.so
+	local_certs
+}
+
+{$HAWL_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Access log: JSON to stdout. Request headers are removed entirely so that
+	# Authorization, Cookie, X-CSRF-Token, X-Confirm-Password etc. are never logged.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+
+	# Security Headers (applied to every response)
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# API routes (strips nothing, passes /api/v1/... directly to Express)
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+
+	# Health check
+	handle /health {
+		reverse_proxy api:4000
+	}
+
+	# Frontend routes
+	handle {
+		reverse_proxy web:3000
+	}
+}

@@ -1,7 +1,13 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env";
 
 const ALG = "sha256";
+
+// Dedicated key (derived, not the raw session secret) so a signed link can never double as
+// any other signature made with SESSION_SECRET.
+const SIGNING_KEY = Buffer.from(
+  hkdfSync("sha256", env.SESSION_SECRET, "hawlhaye", "attachment-signed-url", 32),
+);
 
 export function signAttachmentToken(
   attachmentId: string,
@@ -10,7 +16,7 @@ export function signAttachmentToken(
 ): string {
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const payload = `${attachmentId}.${userId}.${exp}`;
-  const sig = createHmac(ALG, env.SESSION_SECRET).update(payload).digest("hex");
+  const sig = createHmac(ALG, SIGNING_KEY).update(payload).digest("hex");
   return `${Buffer.from(payload).toString("base64url")}.${sig}`;
 }
 
@@ -29,7 +35,7 @@ export function verifyAttachmentToken(token: string): {
   }
 
   const sig = parts[1];
-  const expected = createHmac(ALG, env.SESSION_SECRET).update(payload).digest("hex");
+  const expected = createHmac(ALG, SIGNING_KEY).update(payload).digest("hex");
 
   try {
     const a = Buffer.from(sig);

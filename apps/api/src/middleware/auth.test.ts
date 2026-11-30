@@ -8,7 +8,7 @@ const prismaMock = vi.hoisted(() => ({
 }));
 
 vi.mock("../lib/prisma", () => ({ prisma: prismaMock }));
-vi.mock("@prisma/client", () => ({
+vi.mock("../generated/prisma/client", () => ({
   Prisma: { PrismaClientKnownRequestError: class extends Error {} },
 }));
 vi.mock("../lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
@@ -20,7 +20,9 @@ import { SESSION_COOKIE } from "../lib/cookies";
 function app() {
   const a = express();
   a.use(cookieParser());
-  a.get("/api/v1/whoami", requireAuth, (req, res) => res.json({ user: req.user }));
+  a.get("/api/v1/whoami", requireAuth, (req, res) =>
+    res.json({ user: (req as typeof req & { user: unknown }).user }),
+  );
   a.use(errorHandler);
   return a;
 }
@@ -52,7 +54,13 @@ describe("requireAuth", () => {
     const res = await request(app()).get("/api/v1/whoami").set("Cookie", `${SESSION_COOKIE}=tok`);
 
     expect(res.status).toBe(200);
-    expect(res.body.user).toEqual({ id: "u1", email: "u@x.so", role: "DEAN", officeId: "o1" });
+    expect(res.body.user).toEqual({
+      id: "u1",
+      email: "u@x.so",
+      role: "DEAN",
+      officeId: "o1",
+      impersonatedById: null,
+    });
 
     // The query itself must be an allowlist: no `include: { user: true }` that pulls every column.
     const query = prismaMock.session.findUnique.mock.calls[0][0];

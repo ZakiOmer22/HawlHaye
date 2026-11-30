@@ -54,8 +54,9 @@ export const check2FA: RequestHandler = async (req, _res, next) => {
         "2fa_required",
       ),
     );
-  } catch {
-    next();
+  } catch (err) {
+    // Fail closed: if we cannot verify 2FA state, do not allow the mutation.
+    next(err);
   }
 };
 

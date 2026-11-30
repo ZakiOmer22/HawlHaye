@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { SafeHtml } from "@/components/ui/SafeHtml";
+import { safeEmbedUrl } from "@/lib/safe-url";
 import {
   BookOpen,
   Search,
@@ -369,20 +371,32 @@ export default function HelpPage() {
                                 <Highlight text={article.title} query={searchQuery} />
                               </h3>
 
-                              {article.videoUrl && (
-                                <div className="aspect-video w-full rounded-xl overflow-hidden border border-border bg-black shadow-sm">
-                                  <iframe
-                                    src={article.videoUrl}
-                                    title={article.title}
-                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                    allowFullScreen
-                                    className="h-full w-full"
-                                  />
-                                </div>
-                              )}
+                              {article.videoUrl &&
+                                (safeEmbedUrl(article.videoUrl) ? (
+                                  <div className="aspect-video w-full rounded-xl overflow-hidden border border-border bg-black shadow-sm">
+                                    <iframe
+                                      src={safeEmbedUrl(article.videoUrl) ?? undefined}
+                                      title={article.title}
+                                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                      allowFullScreen
+                                      referrerPolicy="no-referrer"
+                                      sandbox="allow-scripts allow-same-origin allow-presentation"
+                                      className="h-full w-full"
+                                    />
+                                  </div>
+                                ) : /^https?:\/\//i.test(article.videoUrl) ? (
+                                  <a
+                                    href={article.videoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-block text-sm font-bold text-accent hover:underline"
+                                  >
+                                    Watch video
+                                  </a>
+                                ) : null)}
 
                               {/* Fix: Added overflow-x-auto to handle long code blocks/tables inside prose */}
-                              <div
+                              <SafeHtml
                                 className="w-full text-sm text-secondary leading-relaxed max-w-none break-words [word-break:break-word] prose prose-invert prose-sm sm:prose-base overflow-x-auto
                                   prose-p:my-2 sm:prose-p:my-3
                                   prose-headings:text-primary prose-headings:font-bold
@@ -396,7 +410,7 @@ export default function HelpPage() {
                                   prose-code:text-accent prose-code:bg-app prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:before:content-none prose-code:after:content-none prose-code:[word-break:break-all]
                                   prose-pre:bg-app prose-pre:border prose-pre:border-border prose-pre:rounded-xl prose-pre:p-3 prose-pre:text-xs
                                   prose-img:rounded-xl prose-img:border prose-img:border-border prose-img:w-full prose-img:h-auto"
-                                dangerouslySetInnerHTML={{ __html: article.content }}
+                                html={article.content}
                               />
 
                               {article.fileUrl && (

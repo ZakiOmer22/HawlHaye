@@ -1,14 +1,8 @@
 import { z } from "zod";
-import xss from "xss";
 import { PRIORITIES, TASK_STATUSES } from "./status";
 
 // Reusable sanitizer to prevent XSS
-const sanitizedString = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .transform((val) => xss(val));
+const sanitizedString = (max: number) => z.string().trim().max(max);
 
 export const loginSchema = z
   .object({
@@ -57,7 +51,14 @@ export const transitionSchema = z
 export const dailyReportSchema = z
   .object({
     body: sanitizedString(2000).pipe(z.string().min(10, "Please write at least a short summary")),
-    attachmentUrl: z.string().optional(),
+    attachmentUrl: z
+      .string()
+      .max(500)
+      .refine(
+        (v) => /^https:\/\/[^\s]+$/i.test(v) || /^\/?uploads\/[A-Za-z0-9._-]+$/.test(v),
+        "Invalid attachment URL",
+      )
+      .optional(),
   })
   .strict();
 

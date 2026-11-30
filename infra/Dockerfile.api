@@ -3,7 +3,9 @@
 # Multi-stage: builder compiles + generates Prisma; runtime copies only what's needed
 # ─────────────────────────────────────────────────────────────────
 
-FROM node:20-alpine AS builder
+# Base image pinned by tag. For reproducible/supply-chain-safe builds pin by digest too:
+#   FROM node:22-alpine@sha256:<digest>   (docker buildx imagetools inspect node:22-alpine)
+FROM node:22-alpine AS builder
 
 WORKDIR /repo
 
@@ -26,7 +28,7 @@ RUN npm run build -w @hawl/shared
 RUN npm run build -w @hawl/api
 
 # ─────────────────────────────────────────────────────────────────
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 
 WORKDIR /repo
 
@@ -47,14 +49,20 @@ COPY --from=builder /repo/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /repo/apps/api/dist ./apps/api/dist
 COPY --from=builder /repo/apps/api/prisma ./apps/api/prisma
 
-# Non-root user + writable uploads directory
-RUN addgroup -S hawl && adduser -S hawl -G hawl && \
-    mkdir -p /repo/apps/api/uploads && \
-    chown -R hawl:hawl /repo/apps/api/uploads /repo/node_modules
+# Non-root user (fixed uid/gid). node_modules and app code stay root-owned and
+# read-only to the app. Only the upload directories are writable (mounted as
+# volumes in compose; the app uses cwd-relative `uploads` and `public/uploads`).
+RUN addgroup -S -g 10001 hawl && adduser -S -u 10001 -G hawl hawl && \
+    mkdir -p /repo/apps/api/uploads /repo/apps/api/public/uploads && \
+    chown hawl:hawl /repo/apps/api/uploads /repo/apps/api/public/uploads
 USER hawl
 
 WORKDIR /repo/apps/api
 EXPOSE 4000
+
+# Liveness probe against /health (no secrets involved; node 22 has global fetch)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 CMD ["node", "dist/index.js"]

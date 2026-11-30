@@ -1,5 +1,6 @@
 "use client";
 
+import { safeInternalLink } from "@/lib/safe-url";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell, CheckCircle2, Inbox } from "lucide-react";
@@ -55,7 +56,7 @@ export function NotificationBell() {
                 {notifications.map((n, i) => (
                   <Link
                     key={i}
-                    href={n.link || "#"}
+                    href={safeInternalLink(n.link) ?? "/"}
                     onClick={() => setIsOpen(false)}
                     className="block px-4 py-3 hover:bg-[#0F172A] transition"
                   >

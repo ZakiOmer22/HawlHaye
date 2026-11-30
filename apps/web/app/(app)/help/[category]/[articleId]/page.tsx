@@ -3,7 +3,8 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import DOMPurify from "isomorphic-dompurify";
+import { SafeHtml } from "@/components/ui/SafeHtml";
+import { safeEmbedUrl } from "@/lib/safe-url";
 import { api, ApiError } from "@/lib/api";
 import {
   ArrowLeft,
@@ -296,20 +297,33 @@ export default function HelpArticleDetailPage() {
               </div>
             </header>
 
-            {article.videoUrl && isValidUrl(article.videoUrl) && (
-              <div className="aspect-video w-full rounded-2xl overflow-hidden border border-border bg-black shadow-xl mb-10">
-                <iframe
-                  src={article.videoUrl}
-                  title={article.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="h-full w-full"
-                />
-              </div>
-            )}
+            {article.videoUrl &&
+              isValidUrl(article.videoUrl) &&
+              (safeEmbedUrl(article.videoUrl) ? (
+                <div className="aspect-video w-full rounded-2xl overflow-hidden border border-border bg-black shadow-xl mb-10">
+                  <iframe
+                    src={safeEmbedUrl(article.videoUrl) ?? undefined}
+                    title={article.title}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="no-referrer"
+                    sandbox="allow-scripts allow-same-origin allow-presentation"
+                    className="h-full w-full"
+                  />
+                </div>
+              ) : (
+                <a
+                  href={article.videoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mb-10 inline-block text-sm font-bold text-accent hover:underline"
+                >
+                  Watch video
+                </a>
+              ))}
 
             <div className="py-2">
-              <div
+              <SafeHtml
                 className="text-base sm:text-lg text-secondary leading-relaxed max-w-none break-words [word-break:break-word] prose prose-invert prose-base sm:prose-lg overflow-x-auto
                   prose-p:my-4 sm:prose-p:my-6
                   prose-headings:text-primary prose-headings:font-black prose-headings:tracking-tight
@@ -324,7 +338,7 @@ export default function HelpArticleDetailPage() {
                   prose-code:text-accent prose-code:bg-panel prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-sm prose-code:before:content-none prose-code:after:content-none prose-code:[word-break:break-all]
                   prose-pre:bg-panel prose-pre:border prose-pre:border-border prose-pre:rounded-xl prose-pre:p-5 prose-pre:text-sm prose-pre:shadow-sm
                   prose-img:rounded-xl prose-img:border prose-img:border-border prose-img:w-full prose-img:h-auto prose-img:shadow-md"
-                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.content) }}
+                html={article.content}
               />
             </div>
 

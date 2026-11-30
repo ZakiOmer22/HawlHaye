@@ -4,7 +4,7 @@ import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/rbac";
-import { verifyAuditChain } from "../../lib/audit";
+import { verifyAuditChain, reanchorAuditChain } from "../../lib/audit";
 
 export const auditRouter = Router();
 auditRouter.use(requireAuth);
@@ -33,11 +33,13 @@ const listSchema = z.object({
   from: z
     .string()
     .optional()
-    .transform((val) => (val === "" ? undefined : val)),
+    .transform((val) => (val === "" ? undefined : val))
+    .refine((v) => v === undefined || !Number.isNaN(new Date(v).getTime()), "Invalid date"),
   to: z
     .string()
     .optional()
-    .transform((val) => (val === "" ? undefined : val)),
+    .transform((val) => (val === "" ? undefined : val))
+    .refine((v) => v === undefined || !Number.isNaN(new Date(v).getTime()), "Invalid date"),
 });
 
 auditRouter.get(
@@ -86,6 +88,16 @@ auditRouter.get(
     ]);
 
     res.json({ data, meta: { total, take: f.take, skip: f.skip } });
+  }),
+);
+
+auditRouter.post(
+  "/reanchor",
+  requireRole("ADMINISTRATOR"),
+  asyncHandler(async (req, res) => {
+    const note = z.object({ note: z.string().trim().min(10).max(500) }).parse(req.body).note;
+    const result = await reanchorAuditChain(req.user!.id, note, req);
+    res.json({ data: result });
   }),
 );
 

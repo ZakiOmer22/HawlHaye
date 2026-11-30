@@ -9,7 +9,14 @@ import { CheckCircle2, AlertCircle, Loader2, Eye, EyeOff, ShieldCheck } from "lu
 function AcceptInviteForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const token = searchParams.get("token");
+  const [token] = useState(() => searchParams.get("token"));
+
+  // Remove the token from the address bar/history/session replay once captured.
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.search) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -19,8 +26,8 @@ function AcceptInviteForm() {
   const [success, setSuccess] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const isLengthValid = password.length >= 8;
-  const hasNumber = /\d/.test(password);
+  const isLengthValid = password.length >= 12 && password.length <= 128;
+  const hasNumber = /\d/.test(password) && /[a-z]/.test(password) && /[A-Z]/.test(password);
   const hasMatch = password === confirmPassword && confirmPassword.length > 0;
   const isValid = isLengthValid && hasNumber && hasMatch;
 
@@ -182,7 +189,7 @@ function AcceptInviteForm() {
                   <div
                     className={`h-1.5 w-1.5 rounded-full ${isLengthValid ? "bg-emerald-400" : "bg-[#334155]"}`}
                   />
-                  At least 8 characters
+                  At least 12 characters
                 </div>
                 <div
                   className={`flex items-center gap-2 ${hasNumber ? "text-emerald-400" : "text-[#64748B]"}`}
@@ -190,7 +197,7 @@ function AcceptInviteForm() {
                   <div
                     className={`h-1.5 w-1.5 rounded-full ${hasNumber ? "bg-emerald-400" : "bg-[#334155]"}`}
                   />
-                  Contains a number
+                  Upper, lower case and a number
                 </div>
                 <div
                   className={`flex items-center gap-2 ${hasMatch ? "text-emerald-400" : "text-[#64748B]"}`}

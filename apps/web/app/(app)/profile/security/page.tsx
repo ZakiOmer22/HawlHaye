@@ -33,6 +33,7 @@ export default function SecuritySettingsPage() {
   // Modals state
   const [showDisableModal, setShowDisableModal] = useState(false);
   const [disablePassword, setDisablePassword] = useState("");
+  const [disableToken, setDisableToken] = useState("");
 
   const [passwordModal, setPasswordModal] = useState<{
     isOpen: boolean;
@@ -124,17 +125,18 @@ export default function SecuritySettingsPage() {
   }
 
   async function disable2FA() {
-    if (!disablePassword) return;
+    if (!disablePassword || disableToken.length !== 6) return;
     setActionBusy(true);
     setError(null);
     try {
       await api("/auth/2fa/disable", {
         method: "POST",
-        body: JSON.stringify({ password: disablePassword }),
+        body: JSON.stringify({ password: disablePassword, token: disableToken }),
       });
       setIs2FAEnabled(false);
       setShowDisableModal(false);
       setDisablePassword("");
+      setDisableToken("");
       setFreshCodes(null);
       setSuccessMsg("Two-Factor Authentication has been disabled.");
     } catch (err) {
@@ -514,7 +516,7 @@ export default function SecuritySettingsPage() {
               <h2 className="text-xl font-bold text-white mb-2">Disable 2FA</h2>
               <p className="text-sm text-[#94A3B8]">
                 You are about to remove the extra security layer from your account. Please confirm
-                your password.
+                your password and a current code from your authenticator app.
               </p>
             </div>
 
@@ -526,19 +528,32 @@ export default function SecuritySettingsPage() {
                 onChange={(e) => setDisablePassword(e.target.value)}
                 className="w-full rounded-xl border border-[#334155] bg-[#0F172A] py-3 px-4 text-sm text-white outline-none focus:border-red-400"
               />
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="6-digit authenticator code"
+                value={disableToken}
+                onChange={(e) => setDisableToken(e.target.value.replace(/\D/g, ""))}
+                className="w-full rounded-xl border border-[#334155] bg-[#0F172A] py-3 px-4 text-sm text-white outline-none focus:border-red-400"
+              />
 
               {error && <p className="text-xs text-red-400 text-center">{error}</p>}
 
               <div className="flex gap-2 pt-2">
                 <button
-                  onClick={() => setShowDisableModal(false)}
+                  onClick={() => {
+                    setShowDisableModal(false);
+                    setDisableToken("");
+                  }}
                   className="flex-1 rounded-xl border border-[#334155] bg-[#0F172A] py-2.5 text-sm font-bold text-white hover:bg-[#334155] transition"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={disable2FA}
-                  disabled={actionBusy || !disablePassword}
+                  disabled={actionBusy || !disablePassword || disableToken.length !== 6}
                   className="flex-1 flex justify-center items-center gap-2 rounded-xl bg-red-500 py-2.5 text-sm font-bold text-white hover:bg-red-600 disabled:opacity-50 transition"
                 >
                   {actionBusy ? <Loader2 size={16} className="animate-spin" /> : "Disable 2FA"}

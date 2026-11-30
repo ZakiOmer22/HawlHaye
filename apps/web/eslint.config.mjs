@@ -10,6 +10,7 @@ export default tseslint.config(
       "dist/**",
       "build/**",
       "public/**",
+      "eslint.config.mjs", // ← add this
       "../../apps/mobile/**",
       "../../apps/api/**",
       "../../packages/**",
@@ -18,6 +19,13 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    languageOptions: {
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: ["next.config.mjs", "postcss.config.mjs"],
+        },
+      },
+    },
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "error",

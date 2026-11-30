@@ -5,7 +5,7 @@
 // - HTML navigations: network-only, fallback to offline (never cached due to auth)
 // - API calls and RSC payloads: never touched (security + freshness)
 
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const STATIC_CACHE = `hawl-static-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = ["/", "/offline", "/manifest.webmanifest"];
@@ -55,6 +55,9 @@ self.addEventListener("fetch", (event) => {
 
   // Never intercept API
   if (url.pathname.startsWith("/api/")) return;
+
+  // Never intercept or cache user uploads (authenticated / sensitive content)
+  if (url.pathname.startsWith("/uploads/")) return;
 
   // Never intercept Next.js RSC payloads (personalized + always fresh)
   if (
