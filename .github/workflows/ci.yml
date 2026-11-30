@@ -43,7 +43,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4.4.0 # TODO pin SHA (v4.4.0)
+        uses: actions/setup-node@v7.1.0 # TODO pin SHA (v4.4.0)
         with:
           node-version: 22
           cache: npm
