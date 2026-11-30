@@ -10,18 +10,40 @@ updates:
     open-pull-requests-limit: 5
     versioning-strategy: "increase"
     groups:
-      security-patches:
+      # Patch and minor updates arrive as ONE pull request.
+      minor-and-patch:
         patterns: ["*"]
-        update-types: ["patch", "minor"] # <-- Fixed: removed "security"
-      minor-and-major:
-        patterns: ["*"]
-        update-types: ["minor", "major"]
+        update-types: ["minor", "patch"]
+    # Major upgrades need their own migration branch (peer deps, breaking APIs).
+    # Remove an entry here when you are ready to upgrade it on purpose.
+    ignore:
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/client"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
     labels:
       - "dependencies"
-      - "security"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
