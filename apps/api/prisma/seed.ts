@@ -2,12 +2,12 @@
 /**
  * HAWL development and demo seed.  Run: npm run db:seed -w @hawl/api
  */
-import { Prisma, PrismaClient } from "@prisma/client";
-import type { OfficeType, Priority, Role, TaskStatus } from "@prisma/client";
+import { Prisma } from "../src/generated/prisma/client";
+import type { OfficeType, Priority, Role, TaskStatus } from "../src/generated/prisma/client";
 import { formatTaskCode } from "@hawl/shared";
 import { hashPassword } from "../src/lib/password";
 
-const prisma = new PrismaClient();
+import { prisma } from "../src/lib/prisma";
 
 // ---------- safety ----------
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "db"]);
