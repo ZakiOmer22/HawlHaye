@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Role, User } from "@/lib/types";
 import { Modal } from "@/components/ui/Modal";
+import { useXlsxExport } from "@/lib/exportStyle";
 import {
   Search,
   ShieldCheck,
@@ -177,6 +178,49 @@ export default function AdminAuditPage() {
     setPage(0);
   }
 
+  const { exportXlsx, busy: xlBusy } = useXlsxExport();
+
+  function exportExcel() {
+    if (!entries) return;
+    const details: [string, string][] = [];
+    if (q) details.push(["Search", q]);
+    if (action) details.push(["Action", action]);
+    if (entityType) details.push(["Entity", entityType]);
+    if (from) details.push(["From", from]);
+    if (to) details.push(["To", to]);
+    void exportXlsx(
+      `hawl-audit-${new Date().toISOString().slice(0, 10)}`,
+      { title: "Audit log", details },
+      [
+        {
+          name: "Audit log",
+          title: "Audit log",
+          columns: [
+            { header: "Time", fmt: "datetime", width: 20 },
+            { header: "Actor", width: 24 },
+            { header: "Role", width: 20 },
+            { header: "Action", width: 28 },
+            { header: "Entity", width: 18 },
+            { header: "Entity ID", width: 26 },
+            { header: "IP", width: 16 },
+          ],
+          rows: entries.map((e) => [
+            new Date(e.createdAt),
+            e.actor?.fullName ?? "System",
+            e.actor?.role ?? "",
+            {
+              v: e.action,
+              tone: /failed|locked|deactivat|tamper/.test(e.action) ? "bad" : undefined,
+            },
+            e.entityType ?? "",
+            e.entityId ?? "",
+            e.ip ?? "",
+          ]),
+        },
+      ],
+    );
+  }
+
   function exportCSV() {
     if (!entries) return;
     const rows: (string | number)[][] = [
@@ -274,11 +318,18 @@ export default function AdminAuditPage() {
             <ShieldCheck size={16} /> Verify chain
           </button>
           <button
-            onClick={exportCSV}
-            disabled={!entries || entries.length === 0}
+            onClick={exportExcel}
+            disabled={!entries || entries.length === 0 || xlBusy}
             className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-text hover:bg-accent-hover transition disabled:opacity-50"
           >
-            <Download size={16} /> Export CSV
+            <Download size={16} /> Export Excel
+          </button>
+          <button
+            onClick={exportCSV}
+            disabled={!entries || entries.length === 0}
+            className="flex items-center gap-2 rounded-xl border border-border bg-panel px-4 py-2.5 text-sm font-bold text-primary hover:bg-panel-hover transition disabled:opacity-50"
+          >
+            <Download size={16} /> CSV
           </button>
         </div>
       </header>

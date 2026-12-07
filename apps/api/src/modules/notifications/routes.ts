@@ -2,11 +2,50 @@ import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { asyncHandler } from "../../middleware/async";
 import { notificationBus } from "../../lib/events";
+import { prisma } from "../../lib/prisma";
 
 export const notificationsRouter = Router();
 
 const MAX_SSE_PER_USER = 5;
 const sseCounts = new Map<string, number>();
+
+// Latest notifications + unread count (the bell loads this on every page load).
+notificationsRouter.get(
+  "/",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const userId = req.user!.id;
+    const [items, unreadCount] = await Promise.all([
+      prisma.notification.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30 }),
+      prisma.notification.count({ where: { userId, readAt: null } }),
+    ]);
+    res.json({ data: { items, unreadCount } });
+  }),
+);
+
+notificationsRouter.post(
+  "/read-all",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    await prisma.notification.updateMany({
+      where: { userId: req.user!.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+    res.status(204).end();
+  }),
+);
+
+notificationsRouter.post(
+  "/:id/read",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    await prisma.notification.updateMany({
+      where: { id: String(req.params.id).slice(0, 64), userId: req.user!.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+    res.status(204).end();
+  }),
+);
 
 notificationsRouter.get(
   "/stream",

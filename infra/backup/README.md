@@ -1,5 +1,7 @@
 # HAWLHAYE — Database Backups
 
+This folder holds the **server-side** backup scripts (`backup.sh`, `restore.sh`, `verify.sh`: pg_dump + GPG + off-site copy). The application also makes its own backups from **Settings → Backups** (optional AES-256-GCM, `BACKUP_ENCRYPTION_KEY`) and restores them with `scripts/restore-backup.mjs`. Both are described in [`docs/backups.md`](../../docs/backups.md); record every restore in [`docs/restore-tests.md`](../../docs/restore-tests.md).
+
 ## One-time server setup
 
 ### 1. Install dependencies

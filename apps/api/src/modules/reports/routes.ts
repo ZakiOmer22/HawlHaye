@@ -6,6 +6,8 @@ import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/rbac";
 import { taskScopeFor } from "../tasks/service";
 import { getUptimeReport } from "./uptime";
+import { getSystemSettings } from "../../middleware/settings";
+import { parseAppConfig } from "../../lib/app-config";
 
 export const reportsRouter = Router();
 reportsRouter.use(requireAuth);
@@ -276,6 +278,22 @@ reportsRouter.get(
           actorRole: e.actor?.role ?? null,
           createdAt: e.createdAt,
         })),
+      },
+    });
+  }),
+);
+
+// Look and organization name used by Excel exports (any role that can open the dashboard).
+reportsRouter.get(
+  "/export-style",
+  requireRole("ADMINISTRATOR", "DEAN", "DEPUTY", "FACULTY_COORDINATOR", "LABS_COORDINATOR"),
+  asyncHandler(async (_req, res) => {
+    const settings = await getSystemSettings();
+    const cfg = parseAppConfig(settings?.appConfig);
+    res.json({
+      data: {
+        organization: cfg.organization.shortName || settings?.universityName || "",
+        style: { ...cfg.export, dateFormat: cfg.regional.dateFormat },
       },
     });
   }),

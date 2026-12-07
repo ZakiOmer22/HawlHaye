@@ -110,6 +110,10 @@ ticketsRouter.patch(
     if (!isAdmin(req.user!.role) && ticket.createdById !== req.user!.id) {
       throw new HttpError(404, "Ticket not found", "not_found");
     }
+    // Matches the UI: only ADMINISTRATOR / DEAN change a ticket's status.
+    if (!isAdmin(req.user!.role)) {
+      throw new HttpError(403, "Only support staff can change a ticket's status", "forbidden");
+    }
 
     const updated = await prisma.ticket.update({
       where: { id: req.params.id },

@@ -14,6 +14,11 @@ const transporter = nodemailer.createTransport({
 });
 
 // ESCAPE HTML TO PREVENT XSS
+/** Plain-text email fields: drop angle brackets and line breaks (no markup or header injection). */
+function plainText(value: string | null | undefined): string {
+  return (value ?? "").replace(/[<>\r\n]+/g, " ").trim();
+}
+
 function escapeHtml(unsafe: string | null | undefined): string {
   if (!unsafe) return "";
   return unsafe
@@ -308,9 +313,7 @@ export async function sendContactEmail(
   const toEmail = process.env.ADMIN_EMAIL || env.SMTP_USER;
 
   if (env.NODE_ENV !== "production" && (!env.SMTP_HOST || !env.SMTP_USER)) {
-    console.warn(
-      `\n[DEV MODE] Contact form submission from ${email}:\nSubject: ${inquiryType}\nMessage: ${message}\n`,
-    );
+    logger.warn("[DEV MODE] No SMTP configured: contact form submission NOT emailed.");
     return;
   }
   if (!env.SMTP_HOST || !env.SMTP_USER) {
@@ -339,7 +342,9 @@ export async function sendPasswordReset(email: string, token: string): Promise<v
   const link = `${env.WEB_ORIGIN}/reset-password?token=${encodeURIComponent(token)}`;
 
   if (env.NODE_ENV !== "production" && (!env.SMTP_HOST || !env.SMTP_USER)) {
-    console.warn(`\n[DEV MODE] No SMTP configured.\nPassword reset for ${email}:\n${link}\n`);
+    logger.warn(
+      "[DEV MODE] No SMTP configured: password reset email NOT sent. Configure SMTP (e.g. Mailpit) to test it.",
+    );
     return;
   }
   if (!env.SMTP_HOST || !env.SMTP_USER) {
@@ -374,7 +379,9 @@ export async function sendInviteEmail(
   const link = `${env.WEB_ORIGIN}/invite/accept?token=${encodeURIComponent(token)}`;
 
   if (env.NODE_ENV !== "production" && (!env.SMTP_HOST || !env.SMTP_USER)) {
-    console.warn(`\n[DEV MODE] No SMTP configured.\nInvite for ${email}:\n${link}\n`);
+    logger.warn(
+      "[DEV MODE] No SMTP configured: invite email NOT sent. Configure SMTP (e.g. Mailpit) to test it.",
+    );
     return;
   }
   if (!env.SMTP_HOST || !env.SMTP_USER) {
@@ -387,9 +394,9 @@ export async function sendInviteEmail(
       from: env.SMTP_FROM || `"HAWLHAYE System" <${env.SMTP_USER}>`,
       to: email,
       subject: fullName
-        ? `Welcome to HAWLHAYE, ${fullName.split(" ")[0]}`
+        ? `Welcome to HAWLHAYE, ${plainText(fullName.split(" ")[0])}`
         : "You've been invited to HAWLHAYE",
-      text: `${inviterName} has invited you to join HAWLHAYE as a ${role}. Accept your invite here: ${link}`,
+      text: `${plainText(inviterName)} has invited you to join HAWLHAYE as a ${plainText(role)}. Accept your invite here: ${link}`,
       html: getInviteHtml(link, role, inviterName, officeName, fullName),
     });
     logger.info({ messageId: info.messageId, email }, "Invite email sent successfully");

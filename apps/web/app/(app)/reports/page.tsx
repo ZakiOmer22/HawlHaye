@@ -5,6 +5,8 @@ import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
 import type { Office, Category } from "@/lib/types";
 import { usePreferences } from "@/lib/preferences";
+import { useXlsxExport } from "@/lib/exportStyle";
+import type { XlsxSheet } from "@/lib/xlsx";
 import type { LucideIcon } from "lucide-react";
 import {
   BarChart,
@@ -44,6 +46,11 @@ import {
   RefreshCw,
   Server,
   Gauge,
+  Search,
+  X,
+  FileSpreadsheet,
+  ArrowUpDown,
+  Filter,
 } from "lucide-react";
 
 type SummaryData = {
@@ -130,11 +137,8 @@ const STATUS_LABEL: Record<string, string> = {
   REVIEW: "In Review",
   COMPLETED: "Completed",
 };
-const RANGE_OPTIONS = [
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
-] as const;
+type RangeKey = "7" | "30" | "90" | "180" | "365" | "custom";
+const RANGE_OPTIONS = ["7", "30", "90", "180", "365", "custom"] as const;
 
 function daysAgoISO(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -171,7 +175,16 @@ function uptimeBarColor(ratio: number | null): string {
 export default function ReportsPage() {
   const { t } = usePreferences();
   const [tab, setTab] = useState<"tasks" | "system" | "uptime">("tasks");
-  const [rangeDays, setRangeDays] = useState<"7" | "30" | "90">("30");
+  const [rangeDays, setRangeDays] = useState<RangeKey>("30");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [q, setQ] = useState("");
+  const [focus, setFocus] = useState<"all" | "blocked" | "review">("all");
+  const [sortKey, setSortKey] = useState<"name" | "active" | "blocked" | "review" | "total">(
+    "active",
+  );
+  const [sortDir, setSortDir] = useState<1 | -1>(-1);
+  const { exportXlsx, busy: xlBusy } = useXlsxExport();
   const [officeId, setOfficeId] = useState("");
   const [categoryId, setCategoryId] = useState("");
 
@@ -197,12 +210,17 @@ export default function ReportsPage() {
 
   const loadSummary = useCallback(async () => {
     const params = new URLSearchParams();
-    params.set("from", daysAgoISO(Number(rangeDays)));
+    if (rangeDays === "custom") {
+      if (customFrom) params.set("from", customFrom);
+      if (customTo) params.set("to", customTo);
+    } else {
+      params.set("from", daysAgoISO(Number(rangeDays)));
+    }
     if (officeId) params.set("officeId", officeId);
     if (categoryId) params.set("categoryId", categoryId);
     const res = await api<{ data: SummaryData }>(`/reports/summary?${params.toString()}`);
     setSummary(res.data);
-  }, [rangeDays, officeId, categoryId]);
+  }, [rangeDays, customFrom, customTo, officeId, categoryId]);
 
   const loadSystem = useCallback(async () => {
     const res = await api<{ data: SystemData }>("/reports/system");
@@ -255,6 +273,85 @@ export default function ReportsPage() {
     return { avgBlocked, avgReview, overduePct };
   }, [summary]);
 
+  const needle = q.trim().toLowerCase();
+  const filtersActive =
+    needle !== "" || focus !== "all" || officeId !== "" || categoryId !== "" || rangeDays !== "30";
+  const clearFilters = () => {
+    setQ("");
+    setFocus("all");
+    setOfficeId("");
+    setCategoryId("");
+    setRangeDays("30");
+    setCustomFrom("");
+    setCustomTo("");
+  };
+  const rangeLabel =
+    rangeDays === "custom"
+      ? `${customFrom || "…"} → ${customTo || "today"}`
+      : `Last ${rangeDays} days`;
+
+  const blockedShown = useMemo(
+    () =>
+      (summary?.blockedTasks ?? []).filter(
+        (x) =>
+          !needle ||
+          [x.code, x.title, x.owner, x.reason ?? ""].some((v) => v.toLowerCase().includes(needle)),
+      ),
+    [summary, needle],
+  );
+  const reviewShown = useMemo(
+    () =>
+      (summary?.pendingReview ?? []).filter(
+        (x) => !needle || [x.code, x.title, x.owner].some((v) => v.toLowerCase().includes(needle)),
+      ),
+    [summary, needle],
+  );
+  const workloadShown = useMemo(() => {
+    const rows = (summary?.workload ?? []).filter(
+      (w) => !needle || w.name.toLowerCase().includes(needle),
+    );
+    return [...rows].sort((a, b) =>
+      sortKey === "name"
+        ? a.name.localeCompare(b.name) * sortDir
+        : (a[sortKey] - b[sortKey]) * sortDir,
+    );
+  }, [summary, needle, sortKey, sortDir]);
+  const eventsShown = useMemo(
+    () =>
+      (system?.recentEvents ?? []).filter(
+        (e) =>
+          !needle ||
+          [e.actor, e.actorRole ?? "", e.action].some((v) => v.toLowerCase().includes(needle)),
+      ),
+    [system, needle],
+  );
+  const monitorsShown = useMemo(
+    () =>
+      (uptime?.monitors ?? []).filter(
+        (m) =>
+          !needle || [m.name, m.url ?? "", m.status].some((v) => v.toLowerCase().includes(needle)),
+      ),
+    [uptime, needle],
+  );
+  const trend = useMemo(() => {
+    const tl = summary?.timeline ?? [];
+    const created = tl.reduce((n, d) => n + d.created, 0);
+    const done = tl.reduce((n, d) => n + d.completed, 0);
+    const half = Math.floor(tl.length / 2);
+    const sum = (rows: typeof tl) => rows.reduce((n, d) => n + d.completed, 0);
+    const first = sum(tl.slice(0, half));
+    const second = sum(tl.slice(half));
+    const change = first > 0 ? Math.round(((second - first) / first) * 100) : second > 0 ? 100 : 0;
+    return { created, done, change };
+  }, [summary]);
+  const toggleSort = (k: typeof sortKey) => {
+    if (sortKey === k) setSortDir((d) => (d === 1 ? -1 : 1));
+    else {
+      setSortKey(k);
+      setSortDir(k === "name" ? 1 : -1);
+    }
+  };
+
   const refreshUptime = async () => {
     setUptimeRefreshing(true);
     try {
@@ -270,7 +367,7 @@ export default function ReportsPage() {
     if (tab === "tasks" && summary) {
       const rows: (string | number)[][] = [
         ["HAWL Task Analytics Report"],
-        ["Range", `Last ${rangeDays} days`],
+        ["Range", rangeLabel],
         ["Generated", new Date().toLocaleString()],
         [],
         ["Metric", "Value"],
@@ -342,13 +439,233 @@ export default function ReportsPage() {
     }
   };
 
+  const handleExportXlsx = async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const officeName = offices.find((o) => o.id === officeId)?.name ?? "All offices";
+    const categoryName = categories.find((c) => c.id === categoryId)?.name ?? "All categories";
+    const details: [string, string][] = [];
+    if (tab === "tasks") {
+      details.push(["Period", rangeLabel], ["Office", officeName], ["Category", categoryName]);
+    }
+    if (needle) details.push(["Search", q.trim()]);
+    const tone = (d: number) =>
+      (d > 7 ? "bad" : d > 3 ? "warn" : "info") as "bad" | "warn" | "info";
+    let sheets: XlsxSheet[] = [];
+    let name = "hawl-dashboard";
+    let title = "Analytics dashboard";
+    if (tab === "tasks" && summary) {
+      name = `hawl-analytics-${day}`;
+      title = "Task analytics";
+      sheets = [
+        {
+          name: "Overview",
+          title: "Task analytics",
+          subtitle: rangeLabel,
+          kpis: [
+            { label: "Total tasks", value: summary.totalTasks },
+            { label: "Completed", value: summary.completed, tone: "good" },
+            {
+              label: "Overdue",
+              value: summary.overdueTasks,
+              tone: summary.overdueTasks ? "bad" : "good",
+            },
+            { label: "On-time rate", value: `${summary.onTimeRate}%`, tone: "info" },
+          ],
+          columns: [
+            { header: "Metric", width: 30 },
+            { header: "Value", fmt: "dec", width: 16 },
+          ],
+          rows: [
+            ["Total tasks", summary.totalTasks],
+            ["Completed", summary.completed],
+            ["Completion rate (%)", summary.completionRate],
+            ["Overdue", summary.overdueTasks],
+            ["Due in the next 3 days", summary.dueSoonTasks],
+            ["Average days to complete", summary.avgCompletionDays],
+            ["On-time rate (%)", summary.onTimeRate],
+            ["Created in period", trend.created],
+            ["Completed in period", trend.done],
+          ],
+        },
+        {
+          name: "By status",
+          title: "Tasks by status",
+          columns: [
+            { header: "Status", width: 24 },
+            { header: "Tasks", fmt: "int" },
+            { header: "Share (%)", fmt: "dec" },
+          ],
+          rows: statusChartData.map((r) => [
+            r.name,
+            r.count,
+            summary.totalTasks ? Math.round((r.count / summary.totalTasks) * 1000) / 10 : 0,
+          ]),
+          totals: ["Total", statusChartData.reduce((n, r) => n + r.count, 0), null],
+        },
+        {
+          name: "Workload",
+          title: "Team workload",
+          columns: [
+            { header: "Member", width: 30 },
+            { header: "Active", fmt: "int" },
+            { header: "Blocked", fmt: "int" },
+            { header: "In review", fmt: "int" },
+            { header: "Total", fmt: "int" },
+          ],
+          rows: workloadShown.map((w) => [
+            w.name,
+            w.active,
+            { v: w.blocked, tone: w.blocked ? "bad" : undefined },
+            w.review,
+            w.total,
+          ]),
+          totals: [
+            "Total",
+            workloadShown.reduce((n, w) => n + w.active, 0),
+            workloadShown.reduce((n, w) => n + w.blocked, 0),
+            workloadShown.reduce((n, w) => n + w.review, 0),
+            workloadShown.reduce((n, w) => n + w.total, 0),
+          ],
+        },
+        {
+          name: "Blocked",
+          title: "Blocked tasks",
+          subtitle: "Oldest first",
+          columns: [
+            { header: "Code" },
+            { header: "Title", width: 44 },
+            { header: "Owner", width: 24 },
+            { header: "Reason", width: 36 },
+            { header: "Days blocked", fmt: "int" },
+          ],
+          rows: blockedShown.map((b2) => [
+            b2.code,
+            b2.title,
+            b2.owner,
+            b2.reason ?? "",
+            { v: b2.days, tone: tone(b2.days) },
+          ]),
+        },
+        {
+          name: "Pending review",
+          title: "Pending review",
+          columns: [
+            { header: "Code" },
+            { header: "Title", width: 44 },
+            { header: "Owner", width: 24 },
+            { header: "Days waiting", fmt: "int" },
+          ],
+          rows: reviewShown.map((p) => [
+            p.code,
+            p.title,
+            p.owner,
+            { v: p.days, tone: tone(p.days) },
+          ]),
+        },
+        {
+          name: "Timeline",
+          title: "Created vs completed",
+          columns: [
+            { header: "Date", width: 14 },
+            { header: "Created", fmt: "int" },
+            { header: "Completed", fmt: "int" },
+          ],
+          rows: summary.timeline.map((d) => [d.date, d.created, d.completed]),
+          totals: ["Total", trend.created, trend.done],
+        },
+      ];
+    } else if (tab === "system" && system) {
+      name = `hawl-system-${day}`;
+      title = "System activity";
+      sheets = [
+        {
+          name: "Overview",
+          title: "System activity",
+          kpis: [
+            { label: "Active accounts", value: system.activeUsers, tone: "good" },
+            { label: "New tasks (7d)", value: system.newTasks7d },
+            {
+              label: "Failed logins (24h)",
+              value: system.failedLogins24h,
+              tone: system.failedLogins24h ? "warn" : "good",
+            },
+            {
+              label: "Locked accounts",
+              value: system.lockedAccounts,
+              tone: system.lockedAccounts ? "bad" : "good",
+            },
+          ],
+          columns: [
+            { header: "Metric", width: 30 },
+            { header: "Value", fmt: "int", width: 16 },
+          ],
+          rows: [
+            ["Total users", system.totalUsers],
+            ["Active users", system.activeUsers],
+            ["Inactive users", system.inactiveUsers],
+            ["New tasks (7 days)", system.newTasks7d],
+            ["Failed logins (24 hours)", system.failedLogins24h],
+            ["Locked accounts", system.lockedAccounts],
+          ],
+        },
+        {
+          name: "Events",
+          title: "Recent security events",
+          columns: [
+            { header: "Actor", width: 26 },
+            { header: "Role", width: 22 },
+            { header: "Action", width: 30 },
+            { header: "Time", fmt: "datetime", width: 20 },
+          ],
+          rows: eventsShown.map((e) => [
+            e.actor,
+            e.actorRole ?? "",
+            e.action,
+            new Date(e.createdAt),
+          ]),
+        },
+      ];
+    } else if (tab === "uptime" && uptime && uptime.mode === "data") {
+      name = `hawl-uptime-${day}`;
+      title = "Uptime and availability";
+      const st = (s: string) =>
+        (s === "up" ? "good" : s === "down" ? "bad" : "warn") as "good" | "bad" | "warn";
+      sheets = [
+        {
+          name: "Monitors",
+          title: "Uptime and availability",
+          columns: [
+            { header: "Monitor", width: 28 },
+            { header: "URL", width: 38 },
+            { header: "Status" },
+            { header: "24h (%)", fmt: "dec" },
+            { header: "7d (%)", fmt: "dec" },
+            { header: "30d (%)", fmt: "dec" },
+            { header: "Avg response (ms)", fmt: "int" },
+          ],
+          rows: monitorsShown.map((m) => [
+            m.name,
+            m.url ?? "",
+            { v: m.status.toUpperCase(), tone: st(m.status) },
+            m.uptime.day,
+            m.uptime.week,
+            m.uptime.month,
+            m.avgResponseMs,
+          ]),
+        },
+      ];
+    }
+    if (!sheets.length) return;
+    await exportXlsx(name, { title, generatedBy: undefined, details }, sheets);
+  };
+
   return (
     <div className="w-full max-w-[1400px] mx-auto px-4 md:px-6 space-y-6 pb-12">
       <div className="hidden print:block mb-6">
         <h1 className="text-2xl font-black text-black">HAWL Institutional Report</h1>
         <p className="text-sm text-gray-600 mt-1">
           {tab === "tasks"
-            ? `Task Analytics — Last ${rangeDays} days`
+            ? `Task Analytics — ${rangeLabel}`
             : tab === "system"
               ? "System Health"
               : "Uptime & Availability"}{" "}
@@ -366,10 +683,17 @@ export default function ReportsPage() {
         </div>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
           <button
+            onClick={() => void handleExportXlsx()}
+            disabled={xlBusy || loading}
+            className="flex items-center justify-center gap-2 rounded-xl border border-[#e8bc69]/40 bg-[#e8bc69]/10 px-4 py-2.5 text-sm font-bold text-[#e8bc69] hover:bg-[#e8bc69]/20 transition w-full sm:w-auto disabled:opacity-50"
+          >
+            <FileSpreadsheet size={16} /> {t("dash.excel")}
+          </button>
+          <button
             onClick={handleExportCSV}
             className="flex items-center justify-center gap-2 rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#334155] transition w-full sm:w-auto"
           >
-            <FileDown size={16} /> Export CSV
+            <FileDown size={16} /> CSV
           </button>
           <button
             onClick={() => window.print()}
@@ -422,45 +746,132 @@ export default function ReportsPage() {
         </button>
       </div>
 
-      {tab === "tasks" && (
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 print:hidden">
-          <select
-            value={rangeDays}
-            onChange={(e) => setRangeDays(e.target.value as "7" | "30" | "90")}
-            className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
-          >
-            {RANGE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={officeId}
-            onChange={(e) => setOfficeId(e.target.value)}
-            className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
-          >
-            <option value="">All Offices</option>
-            {offices.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
-          >
-            <option value="">All Categories</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+      <div className="space-y-3 print:hidden">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+          <div className="relative w-full sm:w-72">
+            <Search
+              size={16}
+              className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[#64748B]"
+            />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={t(
+                tab === "tasks"
+                  ? "dash.search.tasks"
+                  : tab === "system"
+                    ? "dash.search.events"
+                    : "dash.search.monitors",
+              )}
+              aria-label={t("common.search")}
+              className="w-full rounded-xl border border-[#334155] bg-[#1E293B] ps-9 pe-9 py-2.5 text-sm font-bold text-white outline-none placeholder:font-medium placeholder:text-[#64748B] focus:border-[#e8bc69]"
+            />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label={t("dash.clear")}
+                className="absolute end-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#94A3B8] hover:text-white"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {tab === "tasks" && (
+            <>
+              <select
+                value={rangeDays}
+                onChange={(e) => setRangeDays(e.target.value as RangeKey)}
+                aria-label={t("dash.range")}
+                className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
+              >
+                {RANGE_OPTIONS.map((o) => (
+                  <option key={o} value={o}>
+                    {o === "custom" ? t("dash.range.custom") : t("dash.range.last", { n: o })}
+                  </option>
+                ))}
+              </select>
+              {rangeDays === "custom" && (
+                <>
+                  <input
+                    type="date"
+                    value={customFrom}
+                    max={customTo || undefined}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    aria-label={t("dash.range.from")}
+                    className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
+                  />
+                  <input
+                    type="date"
+                    value={customTo}
+                    min={customFrom || undefined}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    aria-label={t("dash.range.to")}
+                    className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
+                  />
+                </>
+              )}
+              <select
+                value={officeId}
+                onChange={(e) => setOfficeId(e.target.value)}
+                aria-label={t("dash.office")}
+                className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
+              >
+                <option value="">{t("dash.office.all")}</option>
+                {offices.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                aria-label={t("dash.category")}
+                className="w-full sm:w-auto rounded-xl border border-[#334155] bg-[#1E293B] px-3 py-2.5 text-sm font-bold text-white outline-none focus:border-[#e8bc69]"
+              >
+                <option value="">{t("dash.category.all")}</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {filtersActive && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#334155] px-3 py-2.5 text-sm font-bold text-[#e8bc69] hover:bg-[#1E293B] transition"
+            >
+              <X size={14} /> {t("dash.clear.all")}
+            </button>
+          )}
         </div>
-      )}
+        {tab === "tasks" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Filter size={14} className="text-[#64748B]" />
+            {(["all", "blocked", "review"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFocus(f)}
+                aria-pressed={focus === f}
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition ${focus === f ? "border-[#e8bc69] bg-[#e8bc69]/15 text-[#e8bc69]" : "border-[#334155] text-[#94A3B8] hover:text-white"}`}
+              >
+                {t(
+                  f === "all"
+                    ? "dash.focus.all"
+                    : f === "blocked"
+                      ? "dash.focus.blocked"
+                      : "dash.focus.review",
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {error && (
         <div
@@ -533,6 +944,30 @@ export default function ReportsPage() {
             </section>
           )}
 
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <KpiCard
+              icon={Inbox}
+              label={t("dash.kpi.created")}
+              value={trend.created}
+              color="text-white"
+              sub={rangeLabel}
+            />
+            <KpiCard
+              icon={CheckCircle2}
+              label={t("dash.kpi.completed")}
+              value={trend.done}
+              color="text-emerald-400"
+              sub={rangeLabel}
+            />
+            <KpiCard
+              icon={ArrowUpRight}
+              label={t("dash.kpi.trend")}
+              value={`${trend.change > 0 ? "+" : ""}${trend.change}%`}
+              color={trend.change >= 0 ? "text-emerald-400" : "text-red-400"}
+              sub={t("dash.kpi.trend.sub")}
+            />
+          </section>
+
           <div className="grid lg:grid-cols-2 gap-6">
             <div className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6">
               <h2 className="text-lg font-bold text-white mb-1">Workflow Distribution</h2>
@@ -574,7 +1009,7 @@ export default function ReportsPage() {
             <div className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6">
               <h2 className="text-lg font-bold text-white mb-1">Activity Timeline</h2>
               <p className="text-xs text-[#94A3B8] mb-4">
-                Tasks created vs. completed (last 30 days)
+                Tasks created vs. completed ({rangeLabel})
               </p>
               <div className="h-56 md:h-72">
                 <ResponsiveContainer width="100%" height="100%">
@@ -628,7 +1063,7 @@ export default function ReportsPage() {
           <div className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6">
             <h2 className="text-lg font-bold text-white mb-1">Team Workload</h2>
             <p className="text-xs text-[#94A3B8] mb-4">Active tasks per team member</p>
-            {summary.workload.length === 0 ? (
+            {workloadShown.length === 0 ? (
               <p className="py-8 text-center text-sm text-[#94A3B8]">
                 No active tasks assigned yet.
               </p>
@@ -636,7 +1071,7 @@ export default function ReportsPage() {
               <div className="h-56 md:h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={summary.workload}
+                    data={workloadShown}
                     margin={{ top: 5, right: 5, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.3} />
@@ -676,11 +1111,57 @@ export default function ReportsPage() {
                 </ResponsiveContainer>
               </div>
             )}
+            {workloadShown.length > 0 && (
+              <div className="mt-6 overflow-x-auto rounded-xl border border-[#334155]">
+                <table className="w-full min-w-[520px] text-start text-sm">
+                  <thead className="border-b border-[#334155] bg-[#0F172A] text-xs uppercase tracking-wider text-[#94A3B8]">
+                    <tr>
+                      {(
+                        [
+                          ["name", t("dash.col.member")],
+                          ["active", t("dash.col.active")],
+                          ["blocked", t("dash.col.blocked")],
+                          ["review", t("dash.col.review")],
+                          ["total", t("dash.col.total")],
+                        ] as const
+                      ).map(([k, lab]) => (
+                        <th key={k} className="p-3 text-start font-bold">
+                          <button
+                            type="button"
+                            onClick={() => toggleSort(k)}
+                            className="inline-flex items-center gap-1 hover:text-white"
+                          >
+                            {lab}
+                            <ArrowUpDown
+                              size={12}
+                              className={sortKey === k ? "text-[#e8bc69]" : "opacity-40"}
+                            />
+                          </button>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#334155]">
+                    {workloadShown.map((w) => (
+                      <tr key={w.id} className="hover:bg-[#0F172A]/60">
+                        <td className="p-3 font-bold text-white">{w.name}</td>
+                        <td className="p-3 text-[#e8bc69]">{w.active}</td>
+                        <td className="p-3 text-red-400">{w.blocked}</td>
+                        <td className="p-3 text-violet-400">{w.review}</td>
+                        <td className="p-3 text-[#94A3B8]">{w.total}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {/* Blocked + Pending — single responsive card layout at every breakpoint. No table. */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6">
+            <div
+              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6 ${focus === "review" ? "hidden" : ""}`}
+            >
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h2 className="text-lg font-bold text-white flex items-center gap-2">
@@ -689,14 +1170,14 @@ export default function ReportsPage() {
                   <p className="text-xs text-[#94A3B8] mt-0.5">Oldest first</p>
                 </div>
                 <span className="rounded-md border border-red-500/20 bg-red-500/10 px-2 py-1 text-xs font-bold text-red-400">
-                  {summary.blockedTasks.length}
+                  {blockedShown.length}
                 </span>
               </div>
-              {summary.blockedTasks.length === 0 ? (
-                <p className="py-8 text-center text-sm text-[#94A3B8]">No blocked tasks.</p>
+              {blockedShown.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[#94A3B8]">{t("dash.empty.blocked")}</p>
               ) : (
                 <div className="space-y-2 max-h-[26rem] overflow-y-auto pr-1">
-                  {summary.blockedTasks.map((task) => (
+                  {blockedShown.map((task) => (
                     <Link
                       key={task.id}
                       href={`/tasks/${task.id}`}
@@ -726,7 +1207,9 @@ export default function ReportsPage() {
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6">
+            <div
+              className={`rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6 ${focus === "blocked" ? "hidden" : ""}`}
+            >
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h2 className="text-lg font-bold text-white flex items-center gap-2">
@@ -735,16 +1218,14 @@ export default function ReportsPage() {
                   <p className="text-xs text-[#94A3B8] mt-0.5">Waiting for approval</p>
                 </div>
                 <span className="rounded-md border border-violet-500/20 bg-violet-500/10 px-2 py-1 text-xs font-bold text-violet-400">
-                  {summary.pendingReview.length}
+                  {reviewShown.length}
                 </span>
               </div>
-              {summary.pendingReview.length === 0 ? (
-                <p className="py-8 text-center text-sm text-[#94A3B8]">
-                  Nothing awaiting approval.
-                </p>
+              {reviewShown.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[#94A3B8]">{t("dash.empty.review")}</p>
               ) : (
                 <div className="space-y-2 max-h-[26rem] overflow-y-auto pr-1">
-                  {summary.pendingReview.map((task) => (
+                  {reviewShown.map((task) => (
                     <Link
                       key={task.id}
                       href={`/tasks/${task.id}`}
@@ -802,7 +1283,7 @@ export default function ReportsPage() {
           <div className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-6">
             <h2 className="text-lg font-bold text-white mb-1">Recent Security Events</h2>
             <p className="text-xs text-[#94A3B8] mb-4">Live view of the last 15 audit events</p>
-            {system.recentEvents.length === 0 ? (
+            {eventsShown.length === 0 ? (
               <p className="py-8 text-center text-sm text-[#94A3B8]">No recent activity.</p>
             ) : (
               <div className="overflow-x-auto">
@@ -816,7 +1297,7 @@ export default function ReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#334155]">
-                    {system.recentEvents.map((e) => (
+                    {eventsShown.map((e) => (
                       <tr key={e.id}>
                         <td className="py-2.5 font-bold text-white">{e.actor}</td>
                         <td className="py-2.5 text-[#94A3B8] text-xs">{e.actorRole ?? "—"}</td>
@@ -979,7 +1460,7 @@ export default function ReportsPage() {
               </section>
 
               <div className="space-y-3">
-                {uptime.monitors.map((m) => (
+                {monitorsShown.map((m) => (
                   <div
                     key={m.id}
                     className="rounded-2xl border border-[#334155] bg-[#1E293B] p-4 md:p-5"

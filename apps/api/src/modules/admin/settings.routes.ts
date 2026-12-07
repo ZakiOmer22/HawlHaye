@@ -13,6 +13,7 @@ import { writeAudit } from "../../lib/audit";
 import crypto from "node:crypto";
 import { safeFromBuffer } from "../../lib/safe-file-type";
 import { invalidateSettingsCache } from "../../middleware/settings";
+import { appConfigSchema, parseAppConfig } from "../../lib/app-config";
 
 export const settingsRouter = Router();
 
@@ -88,9 +89,32 @@ settingsRouter.get(
       settings = { ...settings, pagePermissions: DEFAULT_PERMISSIONS };
     }
 
-    res.json({ data: settings });
+    res.json({ data: { ...settings, appConfig: parseAppConfig(settings.appConfig) } });
   }),
 );
+
+// The form can send "" for an empty logo / colour or the full http(s) URL of an uploaded logo.
+// Normalize those instead of rejecting the whole save with a bare 400.
+function normalizeSettingsBody(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const b = { ...(raw as Record<string, unknown>) };
+  if (typeof b.logoUrl === "string") {
+    let v = b.logoUrl.trim();
+    if (/^https?:\/\//i.test(v)) {
+      try {
+        const u = new URL(v);
+        if (u.pathname.startsWith("/uploads/")) v = u.pathname;
+      } catch {
+        /* keep the value; validation below will report it */
+      }
+    }
+    b.logoUrl = v === "" ? null : v;
+  }
+  if (typeof b.primaryColor === "string" && !/^#[0-9A-Fa-f]{6}$/.test(b.primaryColor.trim())) {
+    b.primaryColor = null;
+  }
+  return b;
+}
 
 const updateSettingsSchema = z.object({
   universityName: z.string().min(2).max(100),
@@ -118,16 +142,28 @@ const updateSettingsSchema = z.object({
   maxLoginAttempts: z.number().int().min(1).max(20),
   sessionTimeout: z.number().int().min(5).max(1440),
   pagePermissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
+  appConfig: appConfigSchema.optional(),
 });
 
 settingsRouter.put(
   "/",
   asyncHandler(async (req, res) => {
-    const input = updateSettingsSchema.parse(req.body);
+    const parsed = updateSettingsSchema.safeParse(normalizeSettingsBody(req.body));
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      const field = first?.path.join(".") || "settings";
+      throw new HttpError(
+        400,
+        `Could not save: "${field}" - ${first?.message ?? "invalid value"}.`,
+        "validation_failed",
+      );
+    }
+    const input = parsed.data;
 
     const permissionsJson = input.pagePermissions
       ? (input.pagePermissions as Prisma.InputJsonValue)
       : undefined;
+    const appConfigJson = input.appConfig ? (input.appConfig as Prisma.InputJsonValue) : undefined;
 
     const settings = await prisma.systemSettings.upsert({
       where: { id: "global" },
@@ -145,6 +181,7 @@ settingsRouter.put(
         maxLoginAttempts: input.maxLoginAttempts,
         sessionTimeout: input.sessionTimeout,
         ...(permissionsJson && { pagePermissions: permissionsJson }),
+        ...(appConfigJson && { appConfig: appConfigJson }),
       },
       create: {
         id: "global",
@@ -161,6 +198,7 @@ settingsRouter.put(
         maxLoginAttempts: input.maxLoginAttempts,
         sessionTimeout: input.sessionTimeout,
         ...(permissionsJson && { pagePermissions: permissionsJson }),
+        ...(appConfigJson && { appConfig: appConfigJson }),
       },
     });
 

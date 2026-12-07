@@ -2,13 +2,19 @@ import { createApp } from "./app";
 import { loadEnv } from "./config/env";
 import { logger } from "./lib/logger";
 import { prisma } from "./lib/prisma";
+import { startBackupScheduler } from "./lib/backup";
 
 const env = loadEnv();
 const app = createApp(env);
 
 const server = app.listen(env.PORT, () => {
-  logger.info(`HAWL API listening on port ${env.PORT} (${env.NODE_ENV})`);
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : undefined;
+  logger.info({ port }, "HAWL API listening");
 });
+
+// Nightly backups: makes one when the newest is older than 24 hours (see docs/backups.md).
+startBackupScheduler((m) => logger.info(m));
 
 // ── AUTOMATED SESSION CLEANUP ────────────────────────────────────
 // Run every hour to remove expired or revoked sessions from the DB.

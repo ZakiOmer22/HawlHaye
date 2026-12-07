@@ -1,6 +1,7 @@
 import rateLimit, { type Options } from "express-rate-limit";
 import type { Request } from "express";
 import { HttpError } from "../middleware/errors";
+import { isScanRequest } from "./scan-token";
 
 type LimiterOptions = {
   windowMs: number;
@@ -8,6 +9,8 @@ type LimiterOptions = {
   message: string;
   /** Count per authenticated user instead of per IP. */
   perUser?: boolean;
+  /** Count per value of a string field in the JSON body (e.g. "email"), falling back to IP. */
+  keyFromBody?: string;
 };
 
 /**
@@ -18,6 +21,8 @@ type LimiterOptions = {
  */
 export function makeLimiter(opts: LimiterOptions) {
   const config: Partial<Options> = {
+    // The built-in security scan (loopback + in-memory token) never uses up anyone's budget.
+    skip: isScanRequest,
     windowMs: opts.windowMs,
     limit: opts.max,
     standardHeaders: true,
@@ -38,5 +43,14 @@ export function makeLimiter(opts: LimiterOptions) {
     };
   }
 
+  if (opts.keyFromBody) {
+    const field = opts.keyFromBody;
+    config.keyGenerator = (req: Request) => {
+      const v = (req.body as Record<string, unknown> | undefined)?.[field];
+      return typeof v === "string" && v.length > 0 && v.length <= 254
+        ? `${field}:${v.trim().toLowerCase()}`
+        : (req.ip ?? "unknown");
+    };
+  }
   return rateLimit(config);
 }

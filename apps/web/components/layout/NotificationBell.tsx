@@ -9,6 +9,8 @@ import { useRealtime } from "@/lib/realtime";
 export function NotificationBell() {
   const { notifications, unreadCount, markAllRead } = useRealtime();
   const [isOpen, setIsOpen] = useState(false);
+  // Which items were unread when the panel opened (so they stay highlighted while you read them).
+  const [freshKeys, setFreshKeys] = useState<Set<string>>(new Set());
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -21,13 +23,21 @@ export function NotificationBell() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
+  const keyOf = (n: (typeof notifications)[number], i: number) =>
+    n.id ?? `${n.createdAt ?? ""}-${i}`;
+
+  function toggle() {
+    if (!isOpen) {
+      setFreshKeys(new Set(notifications.filter((n) => !n.readAt).map(keyOf)));
+      if (unreadCount > 0) markAllRead(); // saved as read on the server; nothing is deleted
+    }
+    setIsOpen(!isOpen);
+  }
+
   return (
     <div className="relative" ref={menuRef} data-force-dark>
       <button
-        onClick={() => {
-          setIsOpen(!isOpen);
-          markAllRead();
-        }}
+        onClick={toggle}
         className="relative p-2 text-[#CBD5E1] hover:text-white rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e8bc69]"
         aria-label="Notifications"
       >
@@ -49,26 +59,37 @@ export function NotificationBell() {
             {notifications.length === 0 ? (
               <div className="p-8 text-center text-sm text-[#94A3B8]">
                 <Inbox className="mx-auto h-8 w-8 mb-2 opacity-50" />
-                No new notifications
+                No notifications yet
               </div>
             ) : (
               <div className="divide-y divide-[#334155]">
-                {notifications.map((n, i) => (
-                  <Link
-                    key={i}
-                    href={safeInternalLink(n.link) ?? "/"}
-                    onClick={() => setIsOpen(false)}
-                    className="block px-4 py-3 hover:bg-[#0F172A] transition"
-                  >
-                    <div className="flex items-start gap-3">
-                      <CheckCircle2 size={16} className="text-[#e8bc69] mt-0.5 shrink-0" />
-                      <div>
-                        <p className="text-sm font-bold text-white">{n.title}</p>
-                        <p className="text-xs text-[#94A3B8] mt-0.5">{n.message}</p>
+                {notifications.map((n, i) => {
+                  const fresh = freshKeys.has(keyOf(n, i));
+                  return (
+                    <Link
+                      key={keyOf(n, i)}
+                      href={safeInternalLink(n.link) ?? "/"}
+                      onClick={() => setIsOpen(false)}
+                      className={`block px-4 py-3 hover:bg-[#0F172A] transition ${fresh ? "bg-[rgba(232,188,105,0.08)]" : ""}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <CheckCircle2
+                          size={16}
+                          className={`mt-0.5 shrink-0 ${fresh ? "text-[#e8bc69]" : "text-[#64748B]"}`}
+                        />
+                        <div>
+                          <p className="text-sm font-bold text-white">{n.title}</p>
+                          <p className="text-xs text-[#94A3B8] mt-0.5">{n.message}</p>
+                          {n.createdAt && (
+                            <p className="text-[10px] text-[#64748B] mt-1">
+                              {new Date(n.createdAt).toLocaleString()}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </Link>
-                ))}
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </div>

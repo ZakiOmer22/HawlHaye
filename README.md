@@ -13,150 +13,115 @@
 
 ## Overview
 
-**HAWL** is a secure, mobile-first Kanban system built specifically for the University of Hargeisa (CECIT). It digitizes the college's workflows by providing a six-stage lifecycle for tasks, multi-level leadership approval, and enterprise-grade auditability.
+**HAWL** is a secure, mobile-first Kanban system built for the University of Hargeisa (CECIT). It digitizes the college's workflows with a six-stage task lifecycle, multi-level leadership approval and enterprise-grade auditability. Whether a Dean assigns a task to a coordinator or a Lab Technician updates progress, everything stays visible and accountable.
 
-Whether it's a Dean assigning a task to a coordinator or a Lab Technician updating their progress, HAWL ensures total visibility and accountability.
-
-> **Status**: Production Ready (v3.0) · Phase 5 Enterprise Hardening Complete.
+> **Version 4.1.0** · security-hardened (OWASP review, CodeQL, ZAP, Nuclei, Semgrep) · see the [CHANGELOG](CHANGELOG.md).
 
 ---
 
-## Core Features
+## Core features
 
-| Feature Area | Capabilities |
+| Area | What you get |
 | :--- | :--- |
-| **Kanban Board** | 6 strict workflow stages (Unassigned → Assigned → In Progress → Blocked → Review → Completed) with drag-and-drop (desktop) and tap-to-move (mobile). |
-| **Role-Based Access** | 6 specific roles (Dean, Deputy, Faculty, Labs, Admin, Technician). Enforced entirely on the server. |
-| **Approval Flow** | Tasks submitted to `Review` can only be accepted or returned by the Dean or Deputy. |
-| **Real-time Notifications** | Server-Sent Events (SSE) push instant updates without refreshing. |
-| **Email Alerts** | Nodemailer integration for task assignments, delegations, security locks, and 2FA changes. |
-| **Enterprise Security** | 2FA enforcement for leadership, Passkeys, encrypted backup codes, hash-chained audit logs, and strict CSP headers. |
-| **Offline PWA** | Fully installable on iOS/Android. Shows a custom red offline banner when the network drops. |
-| **Reports** | Exportable CSV & PDF reports on task workload, overdue metrics, office stats, and system security events. |
-| **Sentry Integration** | Frontend and backend error tracking with custom tunnel routes to bypass ad-blockers. |
+| **Kanban board** | Six strict stages (Unassigned → Assigned → In Progress → Blocked → Review → Completed); drag-and-drop on desktop, tap-to-move on phones. |
+| **Roles** | Dean, Deputy, Faculty Coordinator, Labs Coordinator, Administrator, Lab Technician, all enforced on the server ([matrix](docs/permissions.md)). |
+| **Approval flow** | Work in `Review` is accepted or returned only by the Dean or Deputy. |
+| **Daily reports** | Coordinators report daily; reporting lines decide who sees what. |
+| **Notifications** | Saved in the database, pushed live over SSE, kept until read. |
+| **Analytics dashboard** | Search, date range (incl. custom), office / category / focus filters, sortable workload, KPIs, Excel and CSV export. |
+| **Excel exports** | Styled `.xlsx` workbooks (cover sheet, banner, KPIs, striped tables, status colours) with a look you design in Settings ([details](docs/exports.md)). |
+| **Settings hub** | General, Organization & Region, Security, Permissions, System, Excel exports, Security check-up, Backups, Plans & billing ([details](docs/settings.md)). |
+| **Security check-up** | A safe self-check from the UI with plain-language fixes and a Word report you design with blocks. |
+| **Backups** | One-click and nightly backups, optional AES-256-GCM, check and download; restore from the command line only ([details](docs/backups.md)). |
+| **SaaS preview** | Plan cards, usage meters, tenants preview and billing contact; not enforced yet ([details](docs/saas-plans.md)). |
+| **Enterprise security** | Argon2id, TOTP 2FA, passkeys, encrypted backup codes, CSRF + Origin check, nonce CSP, hash-chained audit log, signed attachment URLs, capped progressive lockout. |
+| **Offline PWA** | Installable on iOS and Android with an offline banner. |
+| **Support & help** | In-app tickets, help centre, contact form. |
+| **Languages** | English, Somali, Arabic. |
+| **Sentry** | Error tracking for web and API through a tunnel route. |
 
 ---
 
-## Tech Stack
+## Tech stack
 
-- **Frontend**: Next.js 16 (App Router, Turbopack), React, Tailwind CSS, Lucide Icons.
-- **Backend**: Node.js, Express, TypeScript.
-- **Database**: PostgreSQL (via Prisma ORM).
-- **Security**: Argon2id, Zod, Helmet, CSRF, Rate Limiting, Sentry.
-- **Infrastructure**: Vercel (Web), Render (API), Neon (DB), Docker, GitHub Actions.
+- **Web**: Next.js 16 (App Router), React 18, Tailwind CSS, Lucide icons.
+- **API**: Node.js 22, Express, TypeScript, Zod 4.
+- **Database**: PostgreSQL through Prisma 7 (`@prisma/adapter-pg`; client generated into `apps/api/src/generated/prisma`).
+- **Security**: Argon2id, otplib, SimpleWebAuthn, Helmet, express-rate-limit, DOMPurify, Sentry.
+- **Infrastructure**: Vercel (web), Render (API), Neon (database), Docker, Caddy, GitHub Actions.
+
+Architecture overview: [docs/architecture.md](docs/architecture.md).
 
 ---
 
-## Monorepo Structure
+## Monorepo structure
 
 ```text
 hawl/
 ├── apps/
-│   ├── web/          # Next.js frontend (Mobile-first PWA)
-│   └── api/          # Express backend & Prisma schema
+│   ├── web/        Next.js frontend (mobile-first PWA)       → apps/web/README.md
+│   ├── api/        Express API, Prisma schema and migrations  → apps/api/README.md
+│   └── mobile/     React Native / Expo client                 → apps/mobile/README.md
 ├── packages/
-│   └── shared/       # Shared Zod schemas, types, and workflow rules
-├── infra/            # Docker, Caddy, backup scripts
-└── docs/             # Architecture decisions, runbooks, security policies
+│   └── shared/     Shared Zod schemas, roles, workflow rules  → packages/shared/README.md
+├── infra/          Dockerfiles, Caddy, backup scripts, runbooks → infra/backup/README.md
+├── scripts/        security-scan.mjs, restore-backup.mjs
+└── docs/           Architecture, security, runbooks, policies → docs/README.md
 ```
 
 ---
 
-## Local Installation & Setup
+## Local setup
 
-### Prerequisites
-- Node.js `20+`
-- Docker Desktop (for local PostgreSQL)
-- npm `10+`
+**Prerequisites:** Node.js 22+, npm 10+, Docker Desktop (for local PostgreSQL and the command-line security scanners).
 
-### 1. Clone & Install
 ```bash
 git clone https://github.com/ZakiOmer22/HawlHaye.git
 cd HawlHaye
 npm install
-```
-
-### 2. Environment Variables
-```bash
-cp .env.example .env
-```
-Open `.env` and configure:
-- `DATABASE_URL` (Local Docker Postgres)
-- `SESSION_SECRET`, `CSRF_SECRET`, `AUDIT_CHAIN_SECRET` (32+ chars)
-- `SENTRY_DSN_API` & `NEXT_PUBLIC_SENTRY_DSN` (Optional for local)
-
-### 3. Start the Database
-```bash
+cp .env.example .env          # set DATABASE_URL, WEB_ORIGIN and the 32+ character secrets
 docker compose -f infra/docker-compose.dev.yml up -d
+cd apps/api
+npx prisma migrate deploy
+npx prisma generate
+npx prisma db seed            # demo accounts, one per role. Never seed production.
+cd ../..
+npm run dev:api               # http://localhost:4000
+npm run dev:web               # http://localhost:3000
 ```
 
-### 4. Run Migrations & Seed
-```bash
-npm exec -w @hawl/api prisma migrate dev
-npm exec -w @hawl/api prisma db seed
-```
-
-### 5. Launch
-Open **two terminals**:
-```bash
-# Terminal 1: Backend API (http://localhost:4000)
-npm run dev:api
-
-# Terminal 2: Frontend Web (http://localhost:3000)
-npm run dev:web
-```
+Required secrets: `SESSION_SECRET`, `CSRF_SECRET`, `AUDIT_CHAIN_SECRET` (each 32+ characters and different). Optional: SMTP, Sentry DSNs, `BACKUP_ENCRYPTION_KEY`. Full list in [Deployment](docs/deployment.md#environment-variables). Use `npx prisma migrate dev` only when creating a new migration.
 
 ---
 
-## Enterprise Security Architecture
-
-HAWL is built with a "zero-trust" server-side architecture.
-
-- **Authentication**: Passkeys (WebAuthn) + Passwords (Argon2id) + TOTP 2FA.
-- **Authorization**: Strict RBAC and object-level ownership checks. Deny by default.
-- **Data Integrity**: Audit logs use a cryptographic hash chain. If a record is tampered with in the database, the `/audit/verify` endpoint will detect it.
-- **Network**: Strict Content Security Policy (CSP), HSTS, and CORS.
-- **Backups**: PGP-encrypted nightly dumps verified via automated restore scripts.
-
----
-
-## CI/CD & Deployment
-
-- **GitHub Actions**: Runs linting, type-checking, 19 unit tests, format checks, and a Trivy security scan on every push.
-- **Vercel**: Deploys the Next.js frontend.
-- **Render**: Deploys the Express API backend.
-- **Neon**: Serverless PostgreSQL database.
-
-*(See `docs/deployment.md` for the full cloud setup guide).*
-
----
-
-## Scripts Cheat Sheet
+## Scripts
 
 | Command | Action |
 | :--- | :--- |
-| `npm run dev:api` | Start backend on port 4000 |
-| `npm run dev:web` | Start frontend on port 3000 |
-| `npm run build` | Build all workspaces for production |
-| `npm run lint` | Run ESLint across the repo |
-| `npm run typecheck` | Run TypeScript compiler checks |
-| `npm test` | Run Vitest test suites |
-| `npm run format` | Format code with Prettier |
+| `npm run dev:api` / `dev:web` | Start the API (4000) / web app (3000) |
+| `npm run build` | Build every workspace |
+| `npm run lint` · `typecheck` · `test` | ESLint · TypeScript · Vitest |
+| `npm run format` / `format:check` | Prettier |
+| `npm run security:scan` | Local security suite and Word report ([docs](docs/security-testing.md)) |
+| `npm run security:scan -- --attack` | Adds the attack simulation and ZAP active scan |
+| `node scripts/restore-backup.mjs` | Restore an app backup into an empty database ([docs](docs/backups.md)) |
+
+Before opening a pull request: `npm run format && npm run lint && npm run typecheck && npm test && npm run build`.
 
 ---
 
-## Documentation Directory
+## Security model
 
-Deep-dive into the system architecture:
-- 📄 [API Contract](docs/api-contract.md)
-- 🔐 [Permissions Matrix](docs/permissions.md)
-- ⚙️ [Workflow Rules](docs/workflow.md)
-- 🛡 [Security Checklist](docs/security-checklist.md)
-- 🚑 [Incident Response](docs/incident-response.md)
+Zero-trust, server-side: deny by default, RBAC plus object-level checks, hash-chained audit log (`/audit/verify` detects tampering), nonce-based CSP, HSTS, strict CORS, fail-closed CSRF, `no-store` API responses, encrypted backups, and continuous testing (CodeQL, Gitleaks, Trivy, Dependabot, weekly scans and the local suite). See [SECURITY.md](SECURITY.md), [security testing](docs/security-testing.md) and the [risk assessment](docs/risk-assessment.md).
+
+---
+
+## Documentation
+
+Start at the **[documentation index](docs/README.md)**. Quick links: [API contract](docs/api-contract.md) · [Permissions](docs/permissions.md) · [Workflow](docs/workflow.md) · [Settings hub](docs/settings.md) · [Exports](docs/exports.md) · [SaaS plans](docs/saas-plans.md) · [Backups](docs/backups.md) · [Deployment](docs/deployment.md) · [Incident response](docs/incident-response.md) · [Changelog](CHANGELOG.md).
 
 ---
 
 <div align="center">
   <p>Built with ❤️ by the HAWL Team at the University of Hargeisa.</p>
-  <p><strong>Zacki Omer · Maxamed Omer · Abdiqadir Ibrahim · Maxamed Siciid · Abdimajid Ali · Ridwan Maxamed</strong></p>
 </div>

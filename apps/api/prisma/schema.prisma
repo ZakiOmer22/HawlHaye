@@ -120,6 +120,7 @@ model HelpArticle {
 }
 
 model User {
+  notifications Notification[]
   id            String    @id @default(cuid())
   email         String    @unique
   fullName      String
@@ -407,6 +408,48 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+model ReportTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  style       Json
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("report_templates")
+}
+
+model SecurityScanRun {
+  id          String    @id @default(cuid())
+  status      String
+  title       String
+  startedById String
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  meta        Json
+  style       Json
+  log         Json
+  results     Json
+
+  @@index([startedAt])
+  @@map("security_scans")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
 model Session {
   id               String    @id @default(cuid())
   userId           String
@@ -471,6 +514,7 @@ model SystemSettings {
 
   // Permissions matrix
   pagePermissions    Json     @default("{}")
+  appConfig          Json     @default("{}")
 
   updatedAt          DateTime @updatedAt
 }

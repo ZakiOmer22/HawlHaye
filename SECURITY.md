@@ -12,4 +12,7 @@ For a leaked secret, a data exposure, or suspicious access: treat it as a **Crit
 - Production access: maintainer and deputy only, with SSH keys, never shared passwords.
 - Every team member signs the confidentiality agreement before touching real data.
 
-The full control list with owners: `docs/security-checklist.md`.
+The full control list with owners: `docs/security-checklist.md`. Backups and how to restore them: `docs/backups.md`.
+
+## Testing
+Administrators can run a safe check-up from **Settings → Security check-up** at any time (it cannot lock anyone out and never restarts the service). Run `npm run security:scan` (local/staging only) before every release. See `docs/security-testing.md`. Weekly automated scans run in GitHub Actions (`weekly-security.yml`).

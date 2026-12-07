@@ -45,7 +45,6 @@ import {
   Ticket,
   Settings2,
   Activity,
-  CreditCard,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CommandPalette } from "./CommandPalette";
@@ -106,10 +105,16 @@ const ACADEMIC_NAV: NavItem[] = [
   },
 ];
 
-const SYSADMIN_DIRECT_NAV = [
+const SYSADMIN_DIRECT_NAV: {
+  href: string;
+  label: string;
+  labelKey?: TranslationKey;
+  icon: LucideIcon;
+}[] = [
   { href: "/admin/system", label: "System Health", icon: Activity },
   { href: "/admin/settings", label: "Settings", icon: Settings2 },
-  { href: "/admin/billing", label: "Billing", icon: CreditCard },
+  // Security check-up and Backups are tabs inside Settings.
+  // { href: "/admin/billing", label: "Billing", icon: CreditCard },
   { href: "/admin/users", label: "Users", icon: Users },
 ];
 
@@ -551,7 +556,7 @@ function ShellInner({
                       href={item.href}
                       className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${active ? "bg-[var(--accent)] text-[#0F172A] shadow-[0_0_15px_rgba(var(--accent-rgb),0.35)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                     >
-                      <Icon size={16} /> {item.label}
+                      <Icon size={16} /> {item.labelKey ? t(item.labelKey) : item.label}
                     </Link>
                   );
                 })}
@@ -1014,7 +1019,7 @@ function ShellInner({
                         onClick={() => setMobileMenuOpen(false)}
                         className={`flex items-center gap-3 rounded-xl px-4 py-3 text-base font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white"}`}
                       >
-                        <Icon size={20} /> {link.label}
+                        <Icon size={20} /> {link.labelKey ? t(link.labelKey) : link.label}
                       </Link>
                     );
                   })}

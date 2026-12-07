@@ -10,7 +10,9 @@ searchRouter.use(requireAuth);
 searchRouter.get(
   "/",
   asyncHandler(async (req, res) => {
-    const q = String(req.query.q || "").trim();
+    const q = String(req.query.q || "")
+      .trim()
+      .slice(0, 100);
 
     if (!q || q.length < 2) {
       return res.json({ data: { tasks: [], users: [], offices: [] } });

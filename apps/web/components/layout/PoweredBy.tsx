@@ -33,19 +33,7 @@ export function PoweredBy() {
         {/* Links + version pill */}
         <div className="flex items-center gap-8 text-sm">
           <div className="hidden items-center gap-6 md:flex">
-            <a
-              className="font-semibold text-[#A0ABC0] transition-colors duration-200 hover:text-[#e8bc69] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e8bc69] rounded px-1"
-              href="/about"
-            >
-              About Us
-            </a>
             <div className="h-4 w-px bg-[#2A3754]" aria-hidden="true" />
-            <a
-              className="font-semibold text-[#A0ABC0] transition-colors duration-200 hover:text-[#e8bc69] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e8bc69] rounded px-1"
-              href="/contact"
-            >
-              Contact
-            </a>
           </div>
           <div className="flex items-center gap-2 rounded-full border border-[#2A3754] bg-[#1C2541] px-4 py-1.5">
             <div

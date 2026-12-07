@@ -56,6 +56,14 @@ const forgotPasswordLimiter = makeLimiter({
   message: "Too many attempts. Try again later.",
 });
 
+// Per-EMAIL limit (on top of the per-IP one) so rotating IPs cannot flood one inbox.
+const forgotPasswordEmailLimiter = makeLimiter({
+  windowMs: 60 * 60_000,
+  max: 3,
+  message: "Too many attempts. Try again later.",
+  keyFromBody: "email",
+});
+
 // Rate limiter for 2FA attempts
 const twoFactorLimiter = makeLimiter({
   windowMs: 15 * 60_000,
@@ -165,10 +173,11 @@ function lockoutMinutesFor(attempts: number, role: string, threshold: number): n
   let minutes: number;
   if (attempts === threshold) minutes = 5;
   else if (attempts === threshold + 1) minutes = 15;
-  else if (attempts === threshold + 2) minutes = 60;
-  else minutes = 24 * 60;
-  // Leadership accounts are capped at 1 hour so an attacker cannot lock them out for a day.
-  return isLeadershipRole ? Math.min(minutes, 60) : minutes;
+  else minutes = 30;
+  // Hard cap for EVERY role: anyone who knows an email could otherwise lock that person out for
+  // hours. Brute force is still slowed by the progressive delay + the per-IP auth limiter.
+  void isLeadershipRole;
+  return Math.min(minutes, 30);
 }
 
 // A REAL argon2 hash (computed once) so unknown-user logins cost the same as real ones.
@@ -435,6 +444,7 @@ const forgotPasswordSchema = z.object({ email: z.string().email().max(254) }).st
 authRouter.post(
   "/forgot-password",
   forgotPasswordLimiter,
+  forgotPasswordEmailLimiter,
   asyncHandler(async (req, res) => {
     const { email } = forgotPasswordSchema.parse(req.body);
     const user = await prisma.user.findUnique({ where: { email } });
@@ -452,11 +462,10 @@ authRouter.post(
         data: { userId: user.id, tokenHash: hashToken(token), expiresAt },
       });
 
-      try {
-        await sendPasswordReset(user.email, token);
-      } catch (err) {
+      // Not awaited: a real account must answer as fast as an unknown one (no timing oracle).
+      void sendPasswordReset(user.email, token).catch((err) => {
         logger.error({ err, email: user.email }, "password reset delivery failed");
-      }
+      });
 
       logSecurityEvent("PASSWORD_RESET_REQUESTED", {
         userId: user.id,

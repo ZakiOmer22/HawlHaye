@@ -114,7 +114,14 @@ export function createApp(env: Env): Express {
   }
 
   app.get("/health", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     res.json({ status: "ok", service: "hawl-api" });
+  });
+
+  // no-store for everything after this point (404s, root, robots.txt...)
+  app.use((_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
   });
 
   app.use("/api/v1", cacheControl);

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { prisma } from "./prisma";
 import { hashToken } from "./tokens";
 
@@ -61,10 +61,10 @@ export async function countUnusedCodes(userId: string): Promise<number> {
 }
 
 function generateOne(): string {
-  const bytes = randomBytes(SEGMENT * 2);
   let out = "";
   for (let i = 0; i < SEGMENT * 2; i++) {
-    out += CHARSET[bytes[i] % CHARSET.length];
+    // randomInt is uniform (no modulo bias)
+    out += CHARSET[randomInt(CHARSET.length)];
     if (i === SEGMENT - 1) out += "-";
   }
   return out;

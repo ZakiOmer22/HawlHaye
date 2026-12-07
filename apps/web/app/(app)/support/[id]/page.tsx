@@ -411,7 +411,7 @@ export default function TicketDetailPage() {
           {/* Reply Input */}
           {ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" ? (
             <div className="p-3 md:p-4 border-t border-border bg-panel shrink-0">
-              {replyImagePreview && (
+              {replyImagePreview?.startsWith("blob:") && (
                 <div className="mb-3 relative inline-block animate-in fade-in slide-in-from-bottom-2">
                   <img
                     src={replyImagePreview}

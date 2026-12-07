@@ -146,7 +146,9 @@ export default function HelpArticleDetailPage() {
 
   const readingTime = useMemo(() => {
     if (!article) return 0;
-    const text = article.content.replace(/<[^>]*>?/gm, "");
+    // Parse (never execute) the HTML to get its text; avoids fragile regex tag-stripping.
+    const text =
+      new DOMParser().parseFromString(article.content, "text/html").body.textContent ?? "";
     const words = text.split(/\s+/).length;
     return Math.max(1, Math.ceil(words / 200));
   }, [article]);

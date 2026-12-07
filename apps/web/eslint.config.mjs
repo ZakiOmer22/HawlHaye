@@ -21,6 +21,7 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
+        tsconfigRootDir: import.meta.dirname,
         projectService: {
           allowDefaultProject: ["next.config.mjs", "postcss.config.mjs"],
         },

@@ -4,6 +4,14 @@ import { useState, useEffect, useCallback } from "react";
 import { api, apiUpload, ApiError } from "@/lib/api";
 import { safeImageUrl } from "@/lib/safe-url";
 import { usePreferences } from "@/lib/preferences";
+import { EmbeddedProvider } from "@/components/admin/AdminUi";
+import { SecurityPanel } from "@/components/admin/SecurityPanel";
+import { BackupsPanel } from "@/components/admin/BackupsPanel";
+import { ExportDesigner } from "@/components/admin/ExportDesigner";
+import { OrgPanel } from "@/components/admin/OrgPanel";
+import { SaasPanel } from "@/components/admin/SaasPanel";
+import { normalizeAppConfig, type AppConfig } from "@/components/admin/appConfig";
+import { resetExportStyleCache } from "@/lib/exportStyle";
 import {
   Settings,
   Shield,
@@ -36,7 +44,33 @@ import {
   ScrollText,
   Ticket,
   Link as LinkIcon,
+  FileSpreadsheet,
+  DatabaseBackup,
+  CreditCard,
+  MapPin,
 } from "lucide-react";
+
+type Tab =
+  | "general"
+  | "organization"
+  | "security"
+  | "permissions"
+  | "system"
+  | "exports"
+  | "security_check"
+  | "backups"
+  | "plans";
+const TAB_IDS: readonly Tab[] = [
+  "general",
+  "organization",
+  "security",
+  "permissions",
+  "system",
+  "exports",
+  "security_check",
+  "backups",
+  "plans",
+];
 
 const PAGES = [
   { key: "/board", label: "Board", icon: LayoutGrid },
@@ -44,7 +78,7 @@ const PAGES = [
   { key: "/delegations", label: "Delegations", icon: Inbox },
   { key: "/review", label: "Review Queue", icon: ClipboardCheck },
   { key: "/dashboard", label: "Dashboard", icon: Gauge },
-  { key: "/reports", label: "Reports", icon: BarChart3 },
+  { key: "/reports", label: "Analytics dashboard", icon: BarChart3 },
   { key: "/admin/users", label: "Users", icon: Users },
   { key: "/admin/offices", label: "Offices", icon: Building2 },
   { key: "/admin/categories", label: "Categories", icon: Tag },
@@ -74,25 +108,49 @@ interface SystemSettings {
   maxLoginAttempts: number;
   sessionTimeout: number;
   pagePermissions?: Record<string, Record<string, boolean>>;
+  appConfig?: unknown;
 }
 
 export default function GlobalSettingsPage() {
   const { t } = usePreferences();
   const [data, setData] = useState<SystemSettings | null>(null);
+  const logoCandidate = safeImageUrl(data?.logoUrl);
+  const logoSrc =
+    logoCandidate &&
+    (logoCandidate.startsWith("https://") ||
+      (logoCandidate.startsWith("/") && !logoCandidate.startsWith("//")))
+      ? logoCandidate
+      : undefined;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"general" | "security" | "system" | "permissions">(
-    "general",
-  );
+  const [activeTab, setActiveTabState] = useState<Tab>("general");
+  const [appConfig, setAppConfig] = useState<AppConfig>(() => normalizeAppConfig(null));
+
+  const setActiveTab = useCallback((tab: Tab) => {
+    setActiveTabState(tab);
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set("tab", tab);
+      window.history.replaceState(null, "", u.toString());
+    } catch {
+      /* the address bar update is optional */
+    }
+  }, []);
+
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get("tab");
+    if (p && (TAB_IDS as readonly string[]).includes(p)) setActiveTabState(p as Tab);
+  }, []);
 
   const fetchSettings = useCallback(async () => {
     try {
       const res = await api<{ data: SystemSettings }>("/admin/settings");
       setData(res.data);
+      setAppConfig(normalizeAppConfig(res.data.appConfig));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load settings.");
@@ -121,6 +179,15 @@ export default function GlobalSettingsPage() {
     });
   };
 
+  const setRoleAll = (role: string, value: boolean) => {
+    setData((prev) => {
+      if (!prev) return null;
+      const next: Record<string, boolean> = { ...prev.pagePermissions?.[role] };
+      for (const p of PAGES) next[p.key] = value;
+      return { ...prev, pagePermissions: { ...prev.pagePermissions, [role]: next } };
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!data) return;
@@ -144,12 +211,14 @@ export default function GlobalSettingsPage() {
         maxLoginAttempts: data.maxLoginAttempts,
         sessionTimeout: data.sessionTimeout,
         pagePermissions: data.pagePermissions,
+        appConfig,
       };
 
       await api("/admin/settings", {
         method: "PUT",
         body: JSON.stringify(payload),
       });
+      resetExportStyleCache();
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {
@@ -178,6 +247,38 @@ export default function GlobalSettingsPage() {
       setUploadingLogo(false);
     }
   };
+
+  const isFormTab = activeTab !== "security_check" && activeTab !== "backups";
+  const groups: {
+    title: string;
+    items: { id: Tab; label: string; icon: React.ElementType }[];
+  }[] = [
+    {
+      title: t("hub.group.app"),
+      items: [
+        { id: "general", label: t("hub.tab.general"), icon: Building },
+        { id: "organization", label: t("hub.tab.org"), icon: MapPin },
+        { id: "security", label: t("hub.tab.access"), icon: Shield },
+        { id: "permissions", label: t("hub.tab.perms"), icon: ShieldCheck },
+        { id: "system", label: t("hub.tab.system"), icon: Server },
+      ],
+    },
+    {
+      title: t("hub.group.reports"),
+      items: [{ id: "exports", label: t("hub.tab.exports"), icon: FileSpreadsheet }],
+    },
+    {
+      title: t("hub.group.protect"),
+      items: [
+        { id: "security_check", label: t("hub.tab.check"), icon: ShieldAlert },
+        { id: "backups", label: t("hub.tab.backups"), icon: DatabaseBackup },
+      ],
+    },
+    {
+      title: t("hub.group.saas"),
+      items: [{ id: "plans", label: t("hub.tab.plans"), icon: CreditCard }],
+    },
+  ];
 
   if (loading)
     return (
@@ -209,7 +310,7 @@ export default function GlobalSettingsPage() {
               type="submit"
               form="settings-form"
               disabled={saving || uploadingLogo}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-6 py-2.5 text-sm font-bold text-accent-text hover:bg-accent-hover transition shadow-sm disabled:opacity-50"
+              className={`inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-6 py-2.5 text-sm font-bold text-accent-text hover:bg-accent-hover transition shadow-sm disabled:opacity-50 ${isFormTab ? "" : "hidden"}`}
             >
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
               {t("settings.save_changes") || "Save Changes"}
@@ -230,36 +331,49 @@ export default function GlobalSettingsPage() {
       )}
 
       <div className="flex flex-col lg:flex-row gap-6 items-start">
-        <div className="w-full lg:w-64 shrink-0 flex flex-col gap-1">
-          <TabButton
-            active={activeTab === "general"}
-            onClick={() => setActiveTab("general")}
-            icon={Building}
-            label="General & Branding"
-          />
-          <TabButton
-            active={activeTab === "security"}
-            onClick={() => setActiveTab("security")}
-            icon={Shield}
-            label="Security & Access"
-          />
-          <TabButton
-            active={activeTab === "permissions"}
-            onClick={() => setActiveTab("permissions")}
-            icon={ShieldCheck}
-            label="Role Permissions"
-          />
-          <TabButton
-            active={activeTab === "system"}
-            onClick={() => setActiveTab("system")}
-            icon={Server}
-            label="System & Limits"
-          />
-        </div>
+        <nav
+          aria-label={t("hub.nav")}
+          className="w-full lg:w-64 shrink-0 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0"
+        >
+          {groups.map((g) => (
+            <div key={g.title} className="flex lg:flex-col gap-1 lg:mb-2">
+              <p className="hidden lg:block px-3 pt-2 pb-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-muted">
+                {g.title}
+              </p>
+              {g.items.map((it) => (
+                <TabButton
+                  key={it.id}
+                  active={activeTab === it.id}
+                  onClick={() => setActiveTab(it.id)}
+                  icon={it.icon}
+                  label={it.label}
+                />
+              ))}
+            </div>
+          ))}
+        </nav>
 
-        <div className="flex-1 w-full rounded-2xl border border-border bg-panel shadow-sm overflow-hidden">
-          <form id="settings-form" onSubmit={handleSave} className="flex flex-col h-full">
-            <div className="p-6 md:p-8 flex-1 space-y-8 min-h-[450px]">
+        <div className="flex-1 w-full min-w-0 rounded-2xl border border-border bg-panel shadow-sm overflow-hidden">
+          {activeTab === "security_check" && (
+            <div className="p-4 md:p-8">
+              <EmbeddedProvider value={true}>
+                <SecurityPanel />
+              </EmbeddedProvider>
+            </div>
+          )}
+          {activeTab === "backups" && (
+            <div className="p-4 md:p-8">
+              <EmbeddedProvider value={true}>
+                <BackupsPanel />
+              </EmbeddedProvider>
+            </div>
+          )}
+          <form
+            id="settings-form"
+            onSubmit={handleSave}
+            className={`flex flex-col h-full ${isFormTab ? "" : "hidden"}`}
+          >
+            <div className="p-4 sm:p-6 md:p-8 flex-1 space-y-8 min-h-[450px]">
               {activeTab === "general" && (
                 <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
                   <SectionHeader
@@ -306,9 +420,9 @@ export default function GlobalSettingsPage() {
                       <div className="flex flex-col gap-4">
                         <div className="flex items-center gap-4">
                           <div className="h-16 w-16 rounded-xl border border-border bg-app flex items-center justify-center overflow-hidden shrink-0">
-                            {safeImageUrl(data.logoUrl) ? (
+                            {logoSrc ? (
                               <img
-                                src={safeImageUrl(data.logoUrl) ?? undefined}
+                                src={logoSrc}
                                 alt="Logo"
                                 className="h-full w-full object-contain p-1"
                               />
@@ -457,7 +571,23 @@ export default function GlobalSettingsPage() {
                         {ROLES.map((role) => (
                           <tr key={role.key} className="hover:bg-panel-hover transition-colors">
                             <td className="p-4 text-sm font-bold text-primary sticky left-0 bg-panel">
-                              {role.label}
+                              <div>{role.label}</div>
+                              <div className="mt-1 flex gap-3 text-[10px] font-bold uppercase tracking-wider">
+                                <button
+                                  type="button"
+                                  onClick={() => setRoleAll(role.key, true)}
+                                  className="text-accent hover:underline"
+                                >
+                                  {t("hub.perm.all")}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRoleAll(role.key, false)}
+                                  className="text-muted hover:underline"
+                                >
+                                  {t("hub.perm.none")}
+                                </button>
+                              </div>
                             </td>
                             {PAGES.map((page) => (
                               <td key={page.key} className="p-4 text-center">
@@ -517,6 +647,33 @@ export default function GlobalSettingsPage() {
                   </FormGroup>
                 </div>
               )}
+              {activeTab === "organization" && (
+                <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+                  <OrgPanel value={appConfig} onChange={setAppConfig} />
+                </div>
+              )}
+
+              {activeTab === "exports" && (
+                <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
+                  <SectionHeader title={t("xl.title")} desc={t("xl.desc")} />
+                  <ExportDesigner
+                    value={appConfig.export}
+                    onChange={(e) => setAppConfig({ ...appConfig, export: e })}
+                    organization={data.universityName}
+                    dateFormat={appConfig.regional.dateFormat}
+                  />
+                </div>
+              )}
+
+              {activeTab === "plans" && (
+                <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+                  <SaasPanel
+                    value={appConfig}
+                    onChange={setAppConfig}
+                    universityName={data.universityName}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="p-4 md:px-8 border-t border-border bg-app/30 flex justify-end">
@@ -551,7 +708,7 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all ${active ? "bg-accent/10 text-accent border border-accent/20" : "text-secondary hover:bg-app hover:text-primary border border-transparent"}`}
+      className={`lg:w-full shrink-0 whitespace-nowrap flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all ${active ? "bg-accent/10 text-accent border border-accent/20" : "text-secondary hover:bg-app hover:text-primary border border-transparent"}`}
     >
       <Icon size={18} className={active ? "text-accent" : "text-muted"} /> {label}
     </button>

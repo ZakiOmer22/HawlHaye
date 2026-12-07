@@ -1,18 +1,37 @@
 import { EventEmitter } from "node:events";
+import { prisma } from "./prisma";
+import { logger } from "./logger";
 
 class NotificationBus extends EventEmitter {}
 export const notificationBus = new NotificationBus();
 notificationBus.setMaxListeners(1000);
 
 export type NotificationPayload = {
-  type: "TASK_ASSIGNED" | "DELEGATION_RECEIVED" | "TASK_TRANSITIONED";
+  type: string;
   title: string;
   message: string;
   link?: string;
 };
 
+/** Saves the notification (so it survives reloads and offline users), then pushes it live over SSE. */
 export function emitNotification(userId: string, payload: NotificationPayload) {
-  notificationBus.emit(`user:${userId}`, payload);
+  void prisma.notification
+    .create({
+      data: {
+        userId,
+        type: payload.type.slice(0, 40),
+        title: payload.title.slice(0, 200),
+        message: payload.message.slice(0, 1000),
+        link: payload.link ?? null,
+      },
+    })
+    .then((n) => {
+      notificationBus.emit(`user:${userId}`, { ...payload, id: n.id, createdAt: n.createdAt });
+    })
+    .catch((err) => {
+      logger.error({ err }, "failed to persist notification");
+      notificationBus.emit(`user:${userId}`, payload); // still deliver live
+    });
 }
 
 export function emitBoardChanged() {

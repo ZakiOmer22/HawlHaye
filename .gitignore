@@ -26,3 +26,6 @@ apps/api/src/generated/
 hawl-backup.sql
 apps/api/src/generated/
 hawl-backup.sql
+security-report/
+*.orig
+security-report/

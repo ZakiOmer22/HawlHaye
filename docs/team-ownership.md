@@ -10,3 +10,7 @@ Every module has one owner and one reviewer. Replace `@handle` with real GitHub 
 | Maxamed Omer | Frontend Lead | `apps/web/app` board, task screens, layout, mobile, filters | Admin and reports UI |
 | Abdimajid Ali | Frontend, Reports, Admin | admin screens, dashboard, reports UI, help, training material | Board UI |
 | Ridwan Maxamed | DevOps, QA | `infra/`, `.github/workflows`, test plan, staging, production | CI and deployment changes |
+
+Settings hub, Excel export builder and Analytics dashboard (`apps/web/app/(app)/admin/settings`, `components/admin`, `lib/xlsx.ts`, `reports/page.tsx`) are owned by Zacki Omer, as is `app_config` (`lib/app-config.ts`). Assign a reviewer per pull request as usual.
+
+Security tooling (`scripts/security-scan.mjs`, `modules/admin/security.routes.ts`, `lib/security-*.ts`) is owned by Zacki Omer; backup scripts (`infra/backup/`) by Abdiqadir Ibrahim.

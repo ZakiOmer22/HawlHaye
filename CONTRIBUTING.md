@@ -39,3 +39,10 @@ Example: `feat(tasks): require owner and due date on assign`
 
 ## Daily rhythm
 Stand-up at the agreed time, merge small PRs every day before the evening cut-off, QA tests the evening build on staging, blockers go in the team chat the same day.
+
+## Before you open a PR
+```bash
+npm run format && npm run lint && npm run typecheck && npm test && npm run build
+npm run security:scan -- --skip-zap   # security-relevant changes (local only)
+```
+Every schema change needs a Prisma migration (then run `npx prisma generate`). Update the docs (start at `docs/README.md`) and `CHANGELOG.md` when behaviour changes. New user-facing text goes into all three languages (`en`, `so`, `ar`); new admin options go into `app_config` with a default.

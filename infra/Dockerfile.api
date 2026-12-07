@@ -25,7 +25,9 @@ COPY apps/api apps/api
 
 # Build shared then api; the api build script runs `prisma generate`
 RUN npm run build -w @hawl/shared
-RUN npm run build -w @hawl/api
+# Prisma 7 loads prisma.config.ts even for `generate`, and it requires DATABASE_URL to be set.
+# `generate` never connects, so a throwaway build-time value is enough (not kept in the image).
+RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" npm run build -w @hawl/api
 
 # ─────────────────────────────────────────────────────────────────
 FROM node:22-alpine AS runtime
@@ -48,6 +50,8 @@ COPY --from=builder /repo/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /repo/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /repo/apps/api/dist ./apps/api/dist
 COPY --from=builder /repo/apps/api/prisma ./apps/api/prisma
+# Logos used by the Word security report
+COPY --from=builder /repo/apps/api/public ./apps/api/public
 
 # Non-root user (fixed uid/gid). node_modules and app code stay root-owned and
 # read-only to the app. Only the upload directories are writable (mounted as

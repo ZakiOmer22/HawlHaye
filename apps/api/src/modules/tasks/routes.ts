@@ -21,7 +21,7 @@ import { HttpError } from "../../middleware/errors";
 import { logSecurityEvent } from "../../lib/security";
 import { writeAudit } from "../../lib/audit";
 import { logger } from "../../lib/logger";
-import { notificationBus } from "../../lib/events";
+import { emitNotification, notificationBus } from "../../lib/events";
 import {
   canAccessTask,
   createTask,
@@ -245,7 +245,7 @@ tasksRouter.post(
     const task = await createTask(req.user!, input);
 
     if (task.ownerId) {
-      notificationBus.emit(`user:${task.ownerId}`, {
+      emitNotification(task.ownerId, {
         type: "info",
         title: "New Task Assigned",
         message: `You have been assigned to ${task.title}`,
@@ -409,7 +409,7 @@ tasksRouter.post(
       });
 
       deans.forEach((dean) => {
-        notificationBus.emit(`user:${dean.id}`, {
+        emitNotification(dean.id, {
           type: "warning",
           title: "Task Awaiting Review",
           message: `${updated.title} has been submitted for approval.`,
