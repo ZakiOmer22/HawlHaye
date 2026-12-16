@@ -8,9 +8,7 @@ import { usePreferences } from "@/lib/preferences";
 import { termFor } from "@/lib/i18n";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { Fingerprint } from "lucide-react";
-
-// const SHOW_DEMO_ACCOUNTS = process.env.NODE_ENV !== "production";
-const SHOW_DEMO_ACCOUNTS = process.env.NODE_ENV !== "production";
+const SHOW_DEMO_ACCOUNTS = true; // demo build
 
 const DEMO_ACCOUNTS = SHOW_DEMO_ACCOUNTS
   ? [
@@ -710,7 +708,7 @@ export default function LoginPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <p className="text-xs font-extrabold uppercase tracking-[0.15em] text-[#94A3B8] flex items-center gap-2">
                   <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                  Demo Accounts (Dev Only)
+                  Demo Accounts
                 </p>
                 <span className="text-[10px] font-bold text-[#0F172A] bg-[#e8bc69] px-2.5 py-1 rounded-md w-fit">
                   PASS: {DEMO_PASSWORD}

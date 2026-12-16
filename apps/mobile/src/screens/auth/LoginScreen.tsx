@@ -14,6 +14,7 @@ import type { AuthStackParams } from "../../navigation/types";
 import { AuthLayout } from "./shared";
 
 // Mirrors the web's dev-only demo accounts (never shipped in release builds).
+const DEMO_WORKSPACES: string[] = ["uoh"];
 const DEMO_PASSWORD = "12345678";
 const DEMO_ACCOUNTS = [
   { label: "Admin", email: "admin@mail.com", tone: "muted" },
@@ -455,7 +456,7 @@ export function LoginScreen() {
         </Pressable>
       ) : null}
 
-      {__DEV__ && !requires2FA ? (
+      {DEMO_WORKSPACES.includes(workspace.slug) && !requires2FA ? (
         <View
           style={{
             marginTop: 40,
@@ -478,7 +479,7 @@ export function LoginScreen() {
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
               <View style={{ height: 8, width: 8, borderRadius: 4, backgroundColor: c.emerald }} />
               <Txt size={12} weight="800" tracking={0.15} upper muted>
-                Demo Accounts (Dev Only)
+                Demo Accounts
               </Txt>
             </View>
             <View
