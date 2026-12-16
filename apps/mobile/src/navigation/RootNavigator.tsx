@@ -50,6 +50,8 @@ import {
   UsersScreen,
 } from "../screens/admin";
 import { SettingsScreen } from "../screens/settings";
+import { SecurityScreen } from "../screens/CreateSearchSecurity";
+import { TicketsScreen } from "../screens/MoreScreens";
 import type { AuthStackParams, MainStackParams } from "./types";
 
 const AuthStack = createNativeStackNavigator<AuthStackParams>();
@@ -71,6 +73,7 @@ function inShell<P extends object>(C: React.ComponentType<any>, active: keyof Ma
     );
   };
 }
+
 const SBoard = inShell(BoardScreen, "Board");
 const SMyTasks = inShell(MyTasksScreen, "MyTasks");
 const SDelegations = inShell(DelegationsScreen, "Delegations");
@@ -80,11 +83,13 @@ const SAnalytics = inShell(AnalyticsScreen, "Analytics");
 const SDashboard = inShell(DashboardScreen, "Dashboard");
 const SSupport = inShell(SupportScreen, "Support");
 const STicketDetail = inShell(TicketDetailScreen, "Support");
+const STickets = inShell(TicketsScreen, "Support");
 const SHelp = inShell(HelpScreen, "Help");
 const SHelpArticle = inShell(HelpArticleScreen, "Help");
 const SProfile = inShell(ProfileScreen, "Profile");
 const SProfileSecurity = inShell(ProfileSecurityScreen, "Profile");
 const SChangePassword = inShell(ChangePasswordScreen, "Profile");
+const SSecurity = inShell(SecurityScreen, "Settings");
 const STaskDetail = inShell(TaskDetailScreen, "Board");
 const SSearch = inShell(SearchScreen, "Board");
 const SNotifications = inShell(NotificationsScreen, "Board");
@@ -109,11 +114,13 @@ function MainNavigator() {
         <MainStack.Screen name="Dashboard" component={SDashboard} />
         <MainStack.Screen name="Support" component={SSupport} />
         <MainStack.Screen name="TicketDetail" component={STicketDetail} />
+        <MainStack.Screen name="Tickets" component={STickets} />
         <MainStack.Screen name="Help" component={SHelp} />
         <MainStack.Screen name="HelpArticle" component={SHelpArticle} />
         <MainStack.Screen name="Profile" component={SProfile} />
         <MainStack.Screen name="ProfileSecurity" component={SProfileSecurity} />
         <MainStack.Screen name="ChangePassword" component={SChangePassword} />
+        <MainStack.Screen name="Security" component={SSecurity} />
         <MainStack.Screen name="TaskDetail" component={STaskDetail} />
         <MainStack.Screen name="Search" component={SSearch} />
         <MainStack.Screen name="Notifications" component={SNotifications} />

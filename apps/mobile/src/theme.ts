@@ -1,7 +1,13 @@
 // Design tokens copied 1:1 from apps/web/app/globals.css (+ Tailwind palette values the web pages use).
 import type { Priority, TaskStatus } from "./api/types";
+import { useColorScheme } from "react-native";
 
 export type ThemeName = "dark" | "light";
+
+export function usePalette(): Palette {
+  const scheme = useColorScheme();
+  return paletteFor(scheme === "light" ? "light" : "dark");
+}
 
 const dark = {
   app: "#0F172A",

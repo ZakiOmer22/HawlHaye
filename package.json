@@ -20,7 +20,8 @@
     "test": "npm run build -w @hawl/shared && vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "security:scan": "node scripts/security-scan.mjs"
+    "security:scan": "node scripts/security-scan.mjs",
+    "eas-build-pre-install": "npm install -g npm@11"
   },
   "devDependencies": {
     "@eslint/js": "^9.12.0",
@@ -32,7 +33,6 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
-    "@hawl/web": "^3.1.0",
     "@sentry/node": "^11.10.0",
     "cors": "^2.8.6",
     "framer-motion": "^14.14.0"

@@ -5,6 +5,7 @@ export type AuthStackParams = {
   ResetPassword: { token?: string } | undefined;
   AcceptInvite: { token?: string } | undefined;
 };
+
 /** One route per web page (see apps/web/app). Screens never wrap themselves in <Shell>; RootNavigator does. */
 export type MainStackParams = {
   Board: undefined;
@@ -16,11 +17,13 @@ export type MainStackParams = {
   Dashboard: undefined; // web /dashboard (personal)
   Support: undefined;
   TicketDetail: { id: string };
+  Tickets: undefined;
   Help: undefined;
   HelpArticle: { category: string; articleId: string };
   Profile: undefined;
   ProfileSecurity: undefined; // web /profile/security
   ChangePassword: undefined;
+  Security: undefined;
   TaskDetail: { id: string };
   Search: undefined;
   Notifications: undefined;
@@ -32,6 +35,7 @@ export type MainStackParams = {
   SystemHealth: undefined; // web /admin/system
   Settings: { tab?: string } | undefined; // web /admin/settings?tab=
 };
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace ReactNavigation {

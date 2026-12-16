@@ -92,7 +92,7 @@ export function TaskDetailScreen({
   }
   const { task, events, comments, attachments } = q.data!;
   const moves = availableMoves(me, task);
-  const overdue = isOverdue(task);
+  const overdue = isOverdue(task.dueDate, task.status);
 
   async function runMove(m: Move, reason?: string) {
     setBusy(true);

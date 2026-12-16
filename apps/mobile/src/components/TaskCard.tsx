@@ -17,7 +17,7 @@ export function TaskCard({
   showStatus?: boolean;
 }) {
   const c = usePalette();
-  const overdue = isOverdue(task);
+  const overdue = isOverdue(task.dueDate, task.status);
   return (
     <Card
       onPress={onPress}
