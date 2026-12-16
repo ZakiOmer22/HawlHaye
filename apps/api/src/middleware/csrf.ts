@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { env } from "../config/env";
 import { HttpError } from "./errors";
+import { isTenantOrigin } from "../lib/org-url";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -30,6 +31,14 @@ function tokensEqual(a: string, b: string): boolean {
 export const csrfProtection: RequestHandler = (req, _res, next) => {
   if (SAFE_METHODS.has(req.method)) return next();
   if (PRE_AUTH_PATHS.has(req.path)) return next();
+  // Machine-to-machine: authenticated by X-Provider-Key / provider signature, never by cookies.
+  if (req.path.startsWith("/api/v1/webhooks/")) return next();
+  // Provider key calls carry no cookies; session-based provider calls still go through CSRF below.
+  if (req.path.startsWith("/api/v1/provider/") && req.headers["x-provider-key"] !== undefined)
+    return next();
+  // Public, cookie-less forms (rate limited, honeypot + email verification).
+  if (req.path.startsWith("/api/v1/access-requests") && !req.cookies?.[env.SESSION_COOKIE_NAME])
+    return next();
   if (env.NODE_ENV === "test") return next();
 
   // Layer 1: Origin / Referer must strictly match WEB_ORIGIN
@@ -42,7 +51,7 @@ export const csrfProtection: RequestHandler = (req, _res, next) => {
     const requestOrigin = new URL(origin).origin;
     const expectedOrigin = new URL(env.WEB_ORIGIN).origin;
 
-    if (requestOrigin !== expectedOrigin) {
+    if (requestOrigin !== expectedOrigin && !isTenantOrigin(requestOrigin)) {
       return next(new HttpError(403, "CSRF validation failed: invalid origin", "csrf_failed"));
     }
   } catch {

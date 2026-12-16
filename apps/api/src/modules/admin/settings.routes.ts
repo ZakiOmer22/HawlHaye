@@ -5,13 +5,14 @@ import { Prisma } from "../../generated/prisma/client";
 import multer from "multer";
 import path from "node:path";
 import fs from "node:fs";
-import { prisma } from "../../lib/prisma";
+import { prisma, prismaUnscoped } from "../../lib/prisma";
 import { requireAuth } from "../../middleware/auth";
 import { asyncHandler } from "../../middleware/async";
 import { HttpError } from "../../middleware/errors";
 import { writeAudit } from "../../lib/audit";
 import crypto from "node:crypto";
 import { safeFromBuffer } from "../../lib/safe-file-type";
+import { requireOrgId } from "../../lib/tenant";
 import { invalidateSettingsCache } from "../../middleware/settings";
 import { appConfigSchema, parseAppConfig } from "../../lib/app-config";
 
@@ -73,12 +74,12 @@ settingsRouter.get(
   "/",
   asyncHandler(async (_req, res) => {
     let settings = await prisma.systemSettings.findUnique({
-      where: { id: "global" },
+      where: { orgId: requireOrgId() },
     });
 
     if (!settings) {
       settings = await prisma.systemSettings.create({
-        data: { id: "global" },
+        data: { id: `settings_${requireOrgId()}`, orgId: requireOrgId() },
       });
     }
 
@@ -122,10 +123,12 @@ const updateSettingsSchema = z.object({
   timezone: z.string().min(2),
   logoUrl: z
     .string()
-    .max(500)
+    .max(400_000)
     .refine(
-      (v) => /^https:\/\/[^\s]+$/i.test(v) || /^\/(?!\/)[^\s]*$/.test(v),
-      "logoUrl must be https or a same-origin path",
+      (v) =>
+        (v.length <= 500 && (/^https:\/\/[^\s]+$/i.test(v) || /^\/(?!\/)[^\s]*$/.test(v))) ||
+        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v),
+      "logoUrl must be https, a same-origin path or an inline PNG/JPEG/WebP",
     )
     .nullable()
     .optional(),
@@ -140,7 +143,8 @@ const updateSettingsSchema = z.object({
   storageLimitMb: z.number().int().min(100).max(1048576),
   enforce2FA: z.boolean(),
   maxLoginAttempts: z.number().int().min(1).max(20),
-  sessionTimeout: z.number().int().min(5).max(1440),
+  // Session length is fixed platform-wide (env.SESSION_TTL_HOURS). Accepted for old clients, ignored.
+  sessionTimeout: z.number().int().optional(),
   pagePermissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
   appConfig: appConfigSchema.optional(),
 });
@@ -165,8 +169,21 @@ settingsRouter.put(
       : undefined;
     const appConfigJson = input.appConfig ? (input.appConfig as Prisma.InputJsonValue) : undefined;
 
+    // Keep the organisation profile (name + logo) in sync with the display settings.
+    await prismaUnscoped.organization.update({
+      where: { id: requireOrgId() },
+      data: {
+        name: input.universityName,
+        ...(input.logoUrl !== undefined &&
+        input.logoUrl !== null &&
+        input.logoUrl.startsWith("data:")
+          ? { logoUrl: input.logoUrl }
+          : {}),
+      },
+    });
+
     const settings = await prisma.systemSettings.upsert({
-      where: { id: "global" },
+      where: { orgId: requireOrgId() },
       update: {
         universityName: input.universityName,
         supportEmail: input.supportEmail,
@@ -179,12 +196,12 @@ settingsRouter.put(
         storageLimitMb: input.storageLimitMb,
         enforce2FA: input.enforce2FA,
         maxLoginAttempts: input.maxLoginAttempts,
-        sessionTimeout: input.sessionTimeout,
         ...(permissionsJson && { pagePermissions: permissionsJson }),
         ...(appConfigJson && { appConfig: appConfigJson }),
       },
       create: {
-        id: "global",
+        id: `settings_${requireOrgId()}`,
+        orgId: requireOrgId(),
         universityName: input.universityName,
         supportEmail: input.supportEmail,
         timezone: input.timezone,
@@ -196,13 +213,12 @@ settingsRouter.put(
         storageLimitMb: input.storageLimitMb,
         enforce2FA: input.enforce2FA,
         maxLoginAttempts: input.maxLoginAttempts,
-        sessionTimeout: input.sessionTimeout,
         ...(permissionsJson && { pagePermissions: permissionsJson }),
         ...(appConfigJson && { appConfig: appConfigJson }),
       },
     });
 
-    invalidateSettingsCache();
+    invalidateSettingsCache(requireOrgId());
 
     await writeAudit({
       actorId: req.user!.id,
@@ -213,7 +229,6 @@ settingsRouter.put(
         maintenanceMode: settings.maintenanceMode,
         enforce2FA: settings.enforce2FA,
         maxLoginAttempts: settings.maxLoginAttempts,
-        sessionTimeout: settings.sessionTimeout,
         storageLimitMb: settings.storageLimitMb,
         changedFields: Object.keys(input),
       },
@@ -260,11 +275,11 @@ settingsRouter.post(
     const logoUrl = `/uploads/${filename}`;
 
     await prisma.systemSettings.update({
-      where: { id: "global" },
+      where: { orgId: requireOrgId() },
       data: { logoUrl },
     });
 
-    invalidateSettingsCache();
+    invalidateSettingsCache(requireOrgId());
 
     res.json({ data: { logoUrl } });
   }),

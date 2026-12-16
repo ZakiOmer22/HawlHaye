@@ -1,5 +1,8 @@
 "use client";
 
+import { roleLabel } from "@/lib/i18n";
+import { usePreferences } from "@/lib/preferences";
+
 import { useState, useEffect, useRef } from "react";
 import { api, ApiError } from "@/lib/api";
 import { Modal } from "@/components/ui/Modal";
@@ -13,16 +16,8 @@ interface AssignTaskModalProps {
   task: Task | null;
 }
 
-const ROLE_LABEL: Record<string, string> = {
-  DEAN: "Dean",
-  DEPUTY: "Deputy",
-  FACULTY_COORDINATOR: "Faculty Coordinator",
-  LABS_COORDINATOR: "Labs Coordinator",
-  ADMINISTRATOR: "Administrator",
-  LAB_TECHNICIAN: "Lab Technician",
-};
-
 export function AssignTaskModal({ isOpen, onClose, onSuccess, task }: AssignTaskModalProps) {
+  const { edition } = usePreferences();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,7 +66,9 @@ export function AssignTaskModal({ isOpen, onClose, onSuccess, task }: AssignTask
   // Filter users based on search query (matches name OR role)
   const filteredUsers = users.filter((u) => {
     const q = searchQuery.toLowerCase();
-    return u.fullName.toLowerCase().includes(q) || ROLE_LABEL[u.role]?.toLowerCase().includes(q);
+    return (
+      u.fullName.toLowerCase().includes(q) || roleLabel(u.role, edition)?.toLowerCase().includes(q)
+    );
   });
 
   async function handleSubmit(e: React.FormEvent) {
@@ -144,7 +141,7 @@ export function AssignTaskModal({ isOpen, onClose, onSuccess, task }: AssignTask
                     <UserIcon size={14} className="text-accent" />
                     <span className="font-bold">{selectedUser.fullName}</span>
                     <span className="text-xs text-muted">
-                      ({ROLE_LABEL[selectedUser.role] || selectedUser.role})
+                      ({roleLabel(selectedUser.role, edition) || selectedUser.role})
                     </span>
                   </span>
                 ) : (
@@ -190,7 +187,9 @@ export function AssignTaskModal({ isOpen, onClose, onSuccess, task }: AssignTask
                         >
                           <div>
                             <p className="font-bold text-primary">{u.fullName}</p>
-                            <p className="text-xs text-muted">{ROLE_LABEL[u.role] || u.role}</p>
+                            <p className="text-xs text-muted">
+                              {roleLabel(u.role, edition) || u.role}
+                            </p>
                           </div>
                           {ownerId === u.id && <Check size={16} className="text-accent" />}
                         </button>

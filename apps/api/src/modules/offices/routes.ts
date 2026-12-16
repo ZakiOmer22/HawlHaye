@@ -5,6 +5,8 @@ import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
+import { requireOrgId } from "../../lib/tenant";
+import { assertOfficeSlot } from "../../lib/plans";
 
 export const officesRouter = Router();
 
@@ -36,7 +38,8 @@ officesRouter.post(
   requireRole("ADMINISTRATOR", "DEAN"),
   asyncHandler(async (req, res) => {
     const input = createOfficeSchema.parse(req.body);
-    const office = await prisma.office.create({ data: input });
+    await assertOfficeSlot(requireOrgId());
+    const office = await prisma.office.create({ data: { ...input, orgId: requireOrgId() } });
     res.status(201).json({ data: office });
   }),
 );

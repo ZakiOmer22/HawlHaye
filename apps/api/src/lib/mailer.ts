@@ -405,3 +405,50 @@ export async function sendInviteEmail(
     throw new Error("Failed to send invite email");
   }
 }
+
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+  );
+
+/** Transactional mail that does not depend on any tenant's settings (access requests, org welcome). */
+async function sendPlatformMail(
+  to: string,
+  subject: string,
+  text: string,
+  ctaLabel: string,
+  link: string,
+): Promise<void> {
+  if (!env.SMTP_HOST || !env.SMTP_USER) {
+    if (env.NODE_ENV === "production") throw new Error("Mailer not configured");
+    logger.warn({ to, link }, "[DEV MODE] No SMTP configured: platform email NOT sent");
+    return;
+  }
+  const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px"><h2 style="margin:0 0 12px">${esc(subject)}</h2><p style="line-height:1.5;color:#333">${esc(text)}</p><p><a href="${esc(link)}" style="display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">${esc(ctaLabel)}</a></p><p style="font-size:12px;color:#777">If the button does not work, open: ${esc(link)}</p></div>`;
+  await transporter.sendMail({
+    from: env.SMTP_FROM || `"HAWLHAYE" <${env.SMTP_USER}>`,
+    to,
+    subject,
+    text: `${text}\n\n${link}`,
+    html,
+  });
+}
+
+export const sendAccessVerifyEmail = (to: string, orgName: string, link: string) =>
+  sendPlatformMail(
+    to,
+    "Confirm your access request",
+    `Confirm your email to submit the HAWLHAYE access request for ${orgName}. The link expires in 24 hours.`,
+    "Confirm email",
+    link,
+  );
+
+export const sendOrgWelcomeEmail = (to: string, orgName: string, link: string) =>
+  sendPlatformMail(
+    to,
+    `Your HAWLHAYE workspace is ready`,
+    `Your access request for ${orgName} was approved. Set your administrator password to get started. The link expires in 72 hours.`,
+    "Set password & sign in",
+    link,
+  );

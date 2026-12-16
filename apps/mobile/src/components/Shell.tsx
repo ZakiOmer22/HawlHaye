@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Image, Modal as RNModal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -8,12 +8,13 @@ import { useAuth } from "../auth/AuthContext";
 import { usePrefs } from "../prefs";
 import { useRealtime } from "../realtime/RealtimeProvider";
 import { LANGUAGES } from "../i18n/types";
-import { ROLE_LABELS } from "../api/types";
+import { roleLabel as roleLabelFor } from "../i18n";
 import { API_URL } from "../config";
 import { alpha } from "../theme";
 import type { MainStackParams } from "../navigation/types";
 import type { TranslationKey } from "../i18n";
 import { InShell, Txt } from "./ui";
+import { Onboarding } from "./Onboarding";
 
 // Fix: Standard import for the logo to avoid require() errors
 import logoImg from "../../assets/logo.png";
@@ -56,10 +57,17 @@ const ACADEMIC_NAV: Item[] = [
     roles: ["DEAN", "DEPUTY", "FACULTY_COORDINATOR", "LABS_COORDINATOR"],
   },
   {
-    route: "Dashboard",
-    href: "/dashboard",
-    labelKey: "nav.dashboard",
-    icon: "speedometer-outline",
+    route: "DailyReport",
+    href: "/daily-report",
+    labelKey: "nav.dailyReport",
+    icon: "document-text-outline",
+    roles: ["DEAN", "DEPUTY", "FACULTY_COORDINATOR", "LABS_COORDINATOR"],
+  },
+  {
+    route: "Analytics",
+    href: "/reports",
+    labelKey: "nav.reports",
+    icon: "bar-chart-outline",
     roles: ["DEAN", "DEPUTY", "ADMINISTRATOR", "FACULTY_COORDINATOR", "LABS_COORDINATOR"],
   },
 ];
@@ -71,7 +79,7 @@ const SYSADMIN_DIRECT_NAV: Item[] = [
     href: "/admin/system",
     label: "System Health",
     icon: "pulse-outline",
-    roles: [],
+    roles: ["PROVIDER"],
   },
   {
     route: "Settings",
@@ -80,11 +88,31 @@ const SYSADMIN_DIRECT_NAV: Item[] = [
     icon: "settings-outline",
     roles: [],
   },
-  { route: "Billing", href: "/admin/billing", label: "Billing", icon: "card-outline", roles: [] },
   { route: "Users", href: "/admin/users", label: "Users", icon: "people-outline", roles: [] },
 ];
 
 const MANAGEMENT_NAV: Item[] = [
+  {
+    route: "Hierarchy",
+    href: "/admin/hierarchy",
+    label: "Reporting Lines",
+    icon: "git-network-outline",
+    roles: [],
+  },
+  {
+    route: "Offices",
+    href: "/admin/offices",
+    label: "Offices",
+    icon: "business-outline",
+    roles: [],
+  },
+  {
+    route: "Categories",
+    href: "/admin/categories",
+    label: "Categories",
+    icon: "pricetag-outline",
+    roles: [],
+  },
   {
     route: "Audit",
     href: "/admin/audit",
@@ -109,7 +137,25 @@ export function Shell({
 }) {
   const nav = useNavigation<Nav>();
   const { user, logout } = useAuth();
-  const { palette: c, t, language, setLanguage, theme, setTheme } = usePrefs();
+  const {
+    palette: c,
+    t,
+    language,
+    setLanguage,
+    theme,
+    setTheme,
+    edition,
+    setEdition,
+    setRoleLabels,
+  } = usePrefs();
+  const orgEdition = user?.organization?.edition;
+  useEffect(() => {
+    if (orgEdition) setEdition(orgEdition);
+  }, [orgEdition, setEdition]);
+  const roleLabelsKey = JSON.stringify(user?.organization?.roleLabels ?? null);
+  useEffect(() => {
+    setRoleLabels(JSON.parse(roleLabelsKey));
+  }, [roleLabelsKey, setRoleLabels]);
   const { notifications, unreadCount, markAllRead } = useRealtime();
   const insets = useSafeAreaInsets();
   const [drawer, setDrawer] = useState(false);
@@ -118,17 +164,25 @@ export function Shell({
   if (!user) return null;
 
   const accent = user.branding?.primaryColor || "#E8BC69";
-  const uniName = user.branding?.universityName || "University of Hargeisa";
+  const uniName = user.organization?.name || user.branding?.universityName || "HAWLHAYE";
+  const orgLogo = user.organization?.logoUrl ?? null;
   const perms = user.permissions ?? {};
   const permsSet = Object.keys(perms).length > 0;
   const isAdmin = user.role === "ADMINISTRATOR";
   const allowed = (i: Item) =>
     isAdmin ||
-    (permsSet ? perms[i.href] === true : i.roles.includes("ALL") || i.roles.includes(user.role));
+    // Same rule as the web: a saved permission wins; routes added after the matrix was saved
+    // (e.g. /daily-report) fall back to the role list instead of silently disappearing.
+    (permsSet && i.href in perms
+      ? perms[i.href] === true
+      : i.roles.includes("ALL") || i.roles.includes(user.role));
   const academic = ACADEMIC_NAV.filter(allowed);
 
   const canUsers =
-    isAdmin || (permsSet ? perms["/admin/users"] === true : ["DEAN", "DEPUTY"].includes(user.role));
+    isAdmin ||
+    (permsSet && "/admin/users" in perms
+      ? perms["/admin/users"] === true
+      : ["DEAN", "DEPUTY"].includes(user.role));
   const management: Item[] = [
     ...(canUsers
       ? [
@@ -143,7 +197,10 @@ export function Shell({
       : []),
     ...MANAGEMENT_NAV.filter(
       (i) =>
-        isAdmin || (permsSet ? perms[i.href] === true : ["DEAN", "DEPUTY"].includes(user.role)),
+        isAdmin ||
+        (permsSet && i.href in perms
+          ? perms[i.href] === true
+          : ["DEAN", "DEPUTY"].includes(user.role)),
     ),
   ];
 
@@ -152,10 +209,10 @@ export function Shell({
   const dock: Item[] = isAdmin
     ? [
         {
-          route: "Dashboard",
-          href: "/dashboard",
-          labelKey: "nav.dashboard",
-          icon: "speedometer-outline",
+          route: "Analytics",
+          href: "/reports",
+          labelKey: "nav.reports",
+          icon: "bar-chart-outline",
           roles: [],
         },
         {
@@ -166,7 +223,7 @@ export function Shell({
           roles: [],
         },
         {
-          route: "Tickets",
+          route: "Support",
           href: "/support",
           labelKey: "menu.support",
           icon: "ticket-outline",
@@ -189,7 +246,7 @@ export function Shell({
   };
 
   const label = (i: Item) => (i.labelKey ? t(i.labelKey) : (i.label ?? ""));
-  const roleLabel = ROLE_LABELS[user.role] ?? user.role;
+  const roleLabel = roleLabelFor(user.role, edition);
   const initial = user.fullName.charAt(0).toUpperCase();
   const logo = logoSource(user.branding?.logoUrl);
 
@@ -198,6 +255,7 @@ export function Shell({
 
   return (
     <View style={{ flex: 1, backgroundColor: c.app }}>
+      <Onboarding />
       {/* 1. TOP BRANDING BAR (University) */}
       <SafeAreaView edges={["top"]} style={{ backgroundColor: "#0A101F" }}>
         <View
@@ -212,7 +270,30 @@ export function Shell({
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Image source={uohLogoImg} style={{ height: 32, width: 32 }} resizeMode="contain" />
+            {orgLogo ? (
+              <Image
+                source={{ uri: orgLogo }}
+                style={{ height: 32, width: 32, borderRadius: 6 }}
+                resizeMode="contain"
+              />
+            ) : user.organization?.slug === "uoh" || !user.organization ? (
+              <Image source={uohLogoImg} style={{ height: 32, width: 32 }} resizeMode="contain" />
+            ) : (
+              <View
+                style={{
+                  height: 32,
+                  width: 32,
+                  borderRadius: 8,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: alpha(accent, 0.15),
+                }}
+              >
+                <Txt size={14} weight="800" color={accent}>
+                  {uniName.slice(0, 1).toUpperCase()}
+                </Txt>
+              </View>
+            )}
             <View>
               <Txt size={14} weight="800" color="#FFFFFF" numberOfLines={1} tracking={0.02}>
                 {uniName}
@@ -238,7 +319,7 @@ export function Shell({
       >
         {showBanner ? (
           <Pressable
-            onPress={() => nav.navigate("Security")}
+            onPress={() => nav.navigate("ProfileSecurity")}
             style={{
               backgroundColor: twoFA!.enforcement === "blocked" ? "#DC2626" : "#F59E0B",
               paddingHorizontal: 16,
@@ -284,7 +365,7 @@ export function Shell({
 
             {/* HAWLHAYE Logo & Text */}
             <Image source={logoImg} style={{ height: 32, width: 32 }} resizeMode="contain" />
-            <Txt size={20} weight="900" color="#FFFFFF" numberOfLines={1} tracking={1.5}>
+            <Txt size={18} weight="900" color="#FFFFFF" numberOfLines={1} tracking={0.14}>
               HAWLHAYE
             </Txt>
           </View>
@@ -440,7 +521,7 @@ export function Shell({
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                   <Image source={logo} style={{ height: 32, width: 32 }} resizeMode="contain" />
-                  <Txt size={18} weight="900" color="#fff" tracking={1}>
+                  <Txt size={18} weight="900" color="#fff" tracking={0.14}>
                     HAWLHAYE
                   </Txt>
                 </View>
@@ -505,7 +586,9 @@ export function Shell({
                       System Admin
                     </Txt>
                   </View>
-                  {SYSADMIN_DIRECT_NAV.map((i) => (
+                  {SYSADMIN_DIRECT_NAV.filter(
+                    (i) => !i.roles.includes("PROVIDER") || user.isProvider,
+                  ).map((i) => (
                     <DrawerItem
                       key={i.href}
                       item={i}
@@ -581,7 +664,7 @@ export function Shell({
                 <MenuLink
                   icon="shield-checkmark-outline"
                   label="Security & 2FA"
-                  onPress={() => go("Security")}
+                  onPress={() => go("ProfileSecurity")}
                 />
                 <MenuLink
                   icon="key-outline"
@@ -591,7 +674,7 @@ export function Shell({
                 <MenuLink
                   icon="ticket-outline"
                   label={t("menu.support") || "Support"}
-                  onPress={() => go("Tickets")}
+                  onPress={() => go("Support")}
                 />
                 <Prefs
                   accent={accent}
@@ -755,7 +838,7 @@ export function Shell({
             <PopLink
               icon="shield-checkmark-outline"
               label="Security & 2FA"
-              onPress={() => go("Security")}
+              onPress={() => go("ProfileSecurity")}
             />
             <PopLink
               icon="key-outline"
@@ -765,7 +848,7 @@ export function Shell({
             <PopLink
               icon="ticket-outline"
               label={t("menu.support") || "Support"}
-              onPress={() => go("Tickets")}
+              onPress={() => go("Support")}
             />
           </View>
           <View style={{ padding: 12, borderTopWidth: 1, borderTopColor: "#334155" }}>

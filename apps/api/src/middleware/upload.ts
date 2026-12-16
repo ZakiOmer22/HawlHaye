@@ -3,6 +3,9 @@ import { safeFromBuffer } from "../lib/safe-file-type";
 import { HttpError } from "./errors";
 import { prisma } from "../lib/prisma";
 import { getSystemSettings } from "./settings";
+import { prismaUnscoped } from "../lib/prisma";
+import { requireOrgId } from "../lib/tenant";
+import { PLAN_LIMITS } from "../lib/plans";
 
 // Store in memory first so we can inspect the binary signature before saving to disk/S3
 const storage = multer.memoryStorage();
@@ -44,7 +47,12 @@ export async function validateFileMagicBytes(fileBuffer: Buffer) {
 // Check global storage limit before saving
 export async function assertStorageAvailable(additionalBytes: number) {
   const settings = await getSystemSettings();
-  const limitMb = settings?.storageLimitMb ?? 10240; // Default 10GB
+  const org = await prismaUnscoped.organization.findUnique({
+    where: { id: requireOrgId() },
+    select: { plan: true },
+  });
+  const planMb = org ? PLAN_LIMITS[org.plan].storageMb : Infinity;
+  const limitMb = Math.min(settings?.storageLimitMb ?? 10240, planMb);
   const limitBytes = BigInt(limitMb) * 1024n * 1024n;
 
   // NOTE: Change 'attachment' to your actual Prisma model name for files

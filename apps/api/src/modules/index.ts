@@ -15,6 +15,10 @@ import { ticketsRouter } from "./tickets/routes";
 import { systemRouter } from "./admin/system.routes";
 import { settingsRouter } from "./admin/settings.routes";
 import { securityRouter } from "./admin/security.routes";
+import { orgRouter } from "./org/routes";
+import { providerRouter } from "./provider/routes";
+import { accessRouter, workspaceRouter } from "./access/routes";
+import { billingRouter, webhooksRouter } from "./billing/routes";
 import { dailyReportsRouter } from "./daily-reports/routes";
 
 export function registerModules(app: Express): void {
@@ -37,4 +41,10 @@ export function registerModules(app: Express): void {
   app.use("/api/v1/admin/settings", settingsRouter);
   app.use("/api/v1/admin/security", securityRouter);
   app.use("/api/v1/daily-reports", dailyReportsRouter);
+  app.use("/api/v1/org", orgRouter);
+  app.use("/api/v1/org/billing", billingRouter);
+  app.use("/api/v1/access-requests", accessRouter);
+  app.use("/api/v1/workspace", workspaceRouter);
+  app.use("/api/v1/provider", providerRouter);
+  app.use("/api/v1/webhooks", webhooksRouter);
 }

@@ -39,10 +39,10 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], live = tr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useFocusEffect(
     useCallback(() => {
       void run("initial");
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [run, ...deps]),
   );
   const first = useRef(true);

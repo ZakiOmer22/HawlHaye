@@ -19,6 +19,16 @@ export interface User {
   role: Role;
   officeId: string | null;
   supervisorId?: string | null;
+  isProvider?: boolean;
+  organization?: {
+    name: string;
+    slug?: string;
+    logoUrl?: string | null;
+    edition?: "EDUCATION" | "BUSINESS";
+    roleLabels?: Record<string, string> | null;
+    plan: string;
+    trialEndsAt: string | null;
+  } | null;
 }
 
 export interface Category {

@@ -1,6 +1,5 @@
 import { getItem, setItem, deleteItem } from "../lib/storage"; // Use cross-platform storage
 import { API_URL, WEB_ORIGIN } from "../config";
-import { Platform } from "react-native";
 
 export class ApiError extends Error {
   constructor(
@@ -18,13 +17,64 @@ let csrfToken: string | null = null;
 let onSessionLost: (() => void) | null = null;
 let onPasswordChangeRequired: (() => void) | null = null;
 
+/**
+ * Explicit cookie jar. The API authenticates with httpOnly cookies, but React Native's native cookie
+ * stores are unreliable (plain-http dev servers, IP hosts, SameSite quirks), which showed up as
+ * "signed in but the session cookie was not stored". So we read Set-Cookie ourselves, keep the values
+ * in SecureStore and send them back in an explicit Cookie header (requests use credentials: "omit").
+ */
+const JAR_KEY = "hawl.cookies";
+let jar: Record<string, string> = {};
+
+function persistJar() {
+  const keys = Object.keys(jar);
+  if (keys.length) void setItem(JAR_KEY, JSON.stringify(jar));
+  else void deleteItem(JAR_KEY);
+}
+export function clearCookies(): void {
+  jar = {};
+  persistJar();
+}
+function storeCookies(res: Response): void {
+  const raw = res.headers.get("set-cookie");
+  if (!raw) return;
+  let changed = false;
+  for (const part of raw.split(/,(?=\s*[A-Za-z0-9_.-]+=)/)) {
+    const [pair, ...attrs] = part.split(";");
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    if (eq < 1) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    const expired =
+      value === "" ||
+      attrs.some((a) => {
+        const exp = /^\s*expires=(.+)$/i.exec(a);
+        if (exp?.[1]) return Date.parse(exp[1]) <= Date.now();
+        return /^\s*max-age=0*\s*$/i.test(a);
+      });
+    if (expired) delete jar[name];
+    else jar[name] = value;
+    changed = true;
+  }
+  if (changed) persistJar();
+}
+
 export async function loadCsrf(): Promise<void> {
   csrfToken = await getItem(CSRF_KEY);
+  try {
+    jar = JSON.parse((await getItem(JAR_KEY)) ?? "{}") as Record<string, string>;
+  } catch {
+    jar = {};
+  }
 }
 export async function setCsrf(token: string | null): Promise<void> {
   csrfToken = token;
   if (token) await setItem(CSRF_KEY, token);
-  else await deleteItem(CSRF_KEY);
+  else {
+    await deleteItem(CSRF_KEY);
+    clearCookies();
+  }
 }
 export function setSessionLostHandler(fn: (() => void) | null) {
   onSessionLost = fn;
@@ -39,17 +89,23 @@ export function baseHeaders(): Record<string, string> {
     Accept: "application/json",
   };
 
-  // Only set Origin on Web (browsers do this automatically)
-  if (Platform.OS === "web") {
-    headers["Origin"] = WEB_ORIGIN;
-  }
+  // The API's CSRF layer rejects any mutation without an Origin equal to WEB_ORIGIN. Browsers add it
+  // themselves; React Native does not, so always send it explicitly (native fetch allows this).
+  headers["Origin"] = WEB_ORIGIN;
+  const cookie = Object.entries(jar)
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
+  if (cookie) headers["Cookie"] = cookie;
 
   return headers;
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const AUTH_FREE = new Set([
+  "/access-requests",
   "/auth/login",
+  "/auth/passkeys/login/options",
+  "/auth/passkeys/login/verify",
   "/auth/2fa/authenticate",
   "/auth/forgot-password",
   "/auth/reset-password",
@@ -87,19 +143,10 @@ export async function request<T = unknown>(path: string, opts: Opts = {}): Promi
     body = JSON.stringify({});
   }
 
-  if (MUTATING.has(method) && csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
-    // Append CSRF to body as well for strict backends
-    if (headers["Content-Type"] === "application/json" && typeof body === "string") {
-      try {
-        const parsedBody = JSON.parse(body);
-        parsedBody._csrf = csrfToken;
-        body = JSON.stringify(parsedBody);
-      } catch {
-        // Ignore JSON parse errors, use default message
-      }
-    }
-  }
+  // The API rotates the csrf cookie on some responses (2FA, impersonation...). The web reads the cookie
+  // on every request, so do the same: the cookie jar is the source of truth, the login body token a fallback.
+  const csrf = jar["csrf"] ?? csrfToken;
+  if (MUTATING.has(method) && csrf) headers["X-CSRF-Token"] = csrf;
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 20_000);
@@ -110,7 +157,7 @@ export async function request<T = unknown>(path: string, opts: Opts = {}): Promi
       method,
       headers,
       body,
-      credentials: "include",
+      credentials: "omit",
       signal: ctrl.signal,
     });
   } catch (e) {
@@ -123,6 +170,8 @@ export async function request<T = unknown>(path: string, opts: Opts = {}): Promi
   } finally {
     clearTimeout(timer);
   }
+
+  storeCookies(res);
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;

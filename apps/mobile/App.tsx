@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect } from "react";
+import * as SplashScreen from "expo-splash-screen";
 import { View, StatusBar } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
@@ -9,20 +10,35 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from "@expo-google-fonts/plus-jakarta-sans";
-import { AuthProvider } from "./src/auth/AuthContext";
+import { AuthProvider, useAuth } from "./src/auth/AuthContext";
 import { PrefsProvider, usePrefs } from "./src/prefs";
 import { RootNavigator } from "./src/navigation/RootNavigator";
+// IMPORT THE PROVIDER
+import { MaintenanceProvider } from "./src/components/MaintenanceProvider";
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+function SplashGate() {
+  const { status } = useAuth();
+  useEffect(() => {
+    if (status !== "loading") void SplashScreen.hideAsync().catch(() => undefined);
+  }, [status]);
+  return null;
+}
 
 function Root() {
   const { isRtl, palette } = usePrefs();
   return (
-    <View style={{ flex: 1, backgroundColor: palette.app, direction: isRtl ? "rtl" : "ltr" }}>
-      {/* The mobile Shell uses a dark top header; keep Android status icons white. */}
-      <StatusBar barStyle="light-content" backgroundColor="#0A101F" translucent={false} />
-      <AuthProvider>
-        <RootNavigator />
-      </AuthProvider>
-    </View>
+    <AuthProvider>
+      {/* WRAP EVERYTHING IN THE MAINTENANCE PROVIDER */}
+      <MaintenanceProvider>
+        <View style={{ flex: 1, backgroundColor: palette.app, direction: isRtl ? "rtl" : "ltr" }}>
+          <StatusBar barStyle="light-content" />
+          <SplashGate />
+          <RootNavigator />
+        </View>
+      </MaintenanceProvider>
+    </AuthProvider>
   );
 }
 

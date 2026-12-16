@@ -4,6 +4,7 @@ import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/rbac";
+import { requireOrgId } from "../../lib/tenant";
 
 export const categoriesRouter = Router();
 categoriesRouter.use(requireAuth);
@@ -34,7 +35,7 @@ categoriesRouter.post(
   requireRole("ADMINISTRATOR", "DEAN", "FACULTY_COORDINATOR", "LABS_COORDINATOR"),
   asyncHandler(async (req, res) => {
     const input = createCategorySchema.parse(req.body);
-    const category = await prisma.category.create({ data: input });
+    const category = await prisma.category.create({ data: { ...input, orgId: requireOrgId() } });
     res.status(201).json({ data: category });
   }),
 );

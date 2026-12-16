@@ -9,6 +9,9 @@ declare global {
         email: string;
         role: Role;
         officeId: string | null;
+        orgId: string;
+        /** Administrator of the vendor org (PROVIDER_ORG_ID): may manage every customer organisation. */
+        isProvider: boolean;
       };
     }
   }

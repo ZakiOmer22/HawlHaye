@@ -1,5 +1,7 @@
 "use client";
 
+import { roleLabel } from "@/lib/i18n";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
@@ -40,15 +42,6 @@ interface Session {
   lastSeenAt: string;
 }
 
-const ROLE_LABEL: Record<string, string> = {
-  DEAN: "Dean",
-  DEPUTY: "Deputy",
-  FACULTY_COORDINATOR: "Faculty Coordinator",
-  LABS_COORDINATOR: "Labs Coordinator",
-  ADMINISTRATOR: "Administrator",
-  LAB_TECHNICIAN: "Lab Technician",
-};
-
 function prettyDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
     year: "numeric",
@@ -76,6 +69,7 @@ function browserOf(ua: string | null): string {
 
 export default function ProfilePage() {
   const { language, theme, setLanguage, setTheme, t } = usePreferences();
+  const { edition } = usePreferences();
   const [user, setUser] = useState<RawUser | null>(null);
   const [offices, setOffices] = useState<Office[]>([]);
   const [sessions, setSessions] = useState<Session[] | null>(null);
@@ -145,7 +139,7 @@ export default function ProfilePage() {
   }
 
   const office = user.officeId ? offices.find((o) => o.id === user.officeId) : null;
-  const roleLabel = ROLE_LABEL[user.role] ?? user.role;
+  const roleText = roleLabel(user.role, edition);
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-12">
@@ -182,7 +176,7 @@ export default function ProfilePage() {
           <div className="flex-1 min-w-0">
             <p className="text-xl font-bold text-white truncate">{user.fullName}</p>
             <p className="text-sm text-[#e8bc69] font-bold uppercase tracking-wider mt-0.5">
-              {roleLabel}
+              {roleText}
             </p>
           </div>
         </div>
@@ -198,7 +192,7 @@ export default function ProfilePage() {
             <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#94A3B8] mb-1 flex items-center gap-1.5">
               <Shield size={12} aria-hidden="true" /> {t("profile.role")}
             </dt>
-            <dd className="text-white font-bold">{roleLabel}</dd>
+            <dd className="text-white font-bold">{roleText}</dd>
           </div>
           <div>
             <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#94A3B8] mb-1 flex items-center gap-1.5">

@@ -29,8 +29,8 @@ export const securityRouter = Router();
 
 securityRouter.use(requireAuth);
 securityRouter.use((req, _res, next) => {
-  if (req.user?.role !== "ADMINISTRATOR") {
-    return next(new HttpError(403, "SysAdmin access required.", "forbidden"));
+  if (!req.user?.isProvider) {
+    return next(new HttpError(403, "Only the vendor organisation can use this.", "forbidden"));
   }
   next();
 });

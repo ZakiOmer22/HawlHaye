@@ -58,6 +58,16 @@ export interface Me {
     universityName?: string | null;
   };
   permissions?: Record<string, boolean>;
+  isProvider?: boolean;
+  organization?: {
+    name: string;
+    slug?: string;
+    edition?: "EDUCATION" | "BUSINESS";
+    roleLabels?: Record<string, string> | null;
+    logoUrl?: string | null;
+    plan: string;
+    trialEndsAt: string | null;
+  } | null;
 }
 
 export type LoginResult =

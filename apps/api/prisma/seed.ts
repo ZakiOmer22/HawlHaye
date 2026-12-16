@@ -7,7 +7,10 @@ import type { OfficeType, Priority, Role, TaskStatus } from "../src/generated/pr
 import { formatTaskCode } from "@hawl/shared";
 import { hashPassword } from "../src/lib/password";
 
-import { prisma } from "../src/lib/prisma";
+import { prisma, prismaUnscoped } from "../src/lib/prisma";
+import { runAsTenant } from "../src/lib/tenant";
+
+const ORG_ID = "org_default";
 
 // ---------- safety ----------
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "db"]);
@@ -431,12 +434,9 @@ function dueEndOfDay(offsetDays: number): Date {
 const daysAgo = (n: number): Date => new Date(Date.now() - n * DAY);
 
 // ---------- main ----------
-async function main(): Promise<void> {
+async function seedMain(): Promise<void> {
   checkSafety();
 
-  // Wipe old demo data so re-running gives a clean state.
-  // task_events and audit_logs are append-only at the DB level, so we
-  // temporarily disable their triggers for the truncate, then re-enable.
   await prisma.$executeRawUnsafe(`ALTER TABLE "task_events" DISABLE TRIGGER USER`);
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE "task_events"`);
   await prisma.$executeRawUnsafe(`ALTER TABLE "task_events" ENABLE TRIGGER USER`);
@@ -453,31 +453,33 @@ async function main(): Promise<void> {
 
   await prisma.session.deleteMany({});
   await prisma.invite.deleteMany({});
-  await prisma.passwordReset.deleteMany({}); // ← FIX: blocks user.deleteMany
+  await prisma.passwordReset.deleteMany({});
   await prisma.user.deleteMany({});
 
+  // ── Offices ── (Office lost its unique index on `name`, so upsert cannot be keyed by it)
   const officeIds = {} as Record<OfficeKey, string>;
   for (const key of Object.keys(OFFICES) as OfficeKey[]) {
     const o = OFFICES[key];
-    const row = await prisma.office.upsert({
-      where: { name: o.name },
-      update: { type: o.type },
-      create: o,
-    });
+    const existing = await prisma.office.findFirst({ where: { name: o.name, orgId: ORG_ID } });
+    const row = existing
+      ? await prisma.office.update({ where: { id: existing.id }, data: { type: o.type } })
+      : await prisma.office.create({ data: { name: o.name, type: o.type, orgId: ORG_ID } });
     officeIds[key] = row.id;
   }
 
+  // ── Categories ── (compound unique orgId_name survives)
   const catIds = {} as Record<CatKey, string>;
   for (const key of Object.keys(CATEGORIES) as CatKey[]) {
     const c = CATEGORIES[key];
     const row = await prisma.category.upsert({
-      where: { name: c.name },
+      where: { orgId_name: { orgId: ORG_ID, name: c.name } },
       update: { color: c.color },
-      create: c,
+      create: { name: c.name, color: c.color, orgId: ORG_ID },
     });
     catIds[key] = row.id;
   }
 
+  // ── Users ── (email remains unique)
   const userIds = {} as Record<UserKey, string>;
   const userNames = {} as Record<UserKey, string>;
   for (const u of USERS) {
@@ -498,13 +500,13 @@ async function main(): Promise<void> {
         officeId: officeIds[u.office],
         passwordHash,
         lastLoginAt: daysAgo(1),
+        orgId: ORG_ID,
       },
     });
     userIds[u.key] = row.id;
-    userNames[u.key] = u.fullName;
+    userNames[u.key] = row.fullName;
   }
 
-  // Reporting lines (CECIT chart): both Lab Technicians report to the Labs Coordinator. Idempotent.
   await prisma.user.updateMany({
     where: { id: { in: [userIds.tech, userIds.tech2] } },
     data: { supervisorId: userIds.labs },
@@ -564,6 +566,7 @@ async function main(): Promise<void> {
           blockedReason: t.status === "BLOCKED" ? (t.blocked ?? null) : null,
           completedAt: t.status === "COMPLETED" ? doneAt : null,
           createdAt: created,
+          orgId: ORG_ID,
         },
       });
 
@@ -576,6 +579,7 @@ async function main(): Promise<void> {
             status: "ACCEPTED",
             respondedAt: step(0.2),
             createdAt: step(0.15),
+            orgId: ORG_ID,
           },
         });
       }
@@ -587,6 +591,7 @@ async function main(): Promise<void> {
           type: "CREATED",
           toValue: "UNASSIGNED",
           createdAt: created,
+          orgId: ORG_ID,
         },
       ];
       const comments: Prisma.CommentCreateManyInput[] = [];
@@ -601,6 +606,7 @@ async function main(): Promise<void> {
           toValue: "ASSIGNED",
           note: `Owner: ${userNames[t.owner]}`,
           createdAt: step(0.1),
+          orgId: ORG_ID,
         });
       }
       if (t.delegate && ownerId) {
@@ -610,6 +616,7 @@ async function main(): Promise<void> {
           type: "DELEGATED",
           note: `Delegated to ${userNames[t.delegate]}`,
           createdAt: step(0.15),
+          orgId: ORG_ID,
         });
       }
       if (started) {
@@ -620,6 +627,7 @@ async function main(): Promise<void> {
           fromValue: "ASSIGNED",
           toValue: "IN_PROGRESS",
           createdAt: step(0.25),
+          orgId: ORG_ID,
         });
       }
       if (t.status === "BLOCKED") {
@@ -631,12 +639,14 @@ async function main(): Promise<void> {
           toValue: "BLOCKED",
           note: t.blocked,
           createdAt: step(0.5),
+          orgId: ORG_ID,
         });
         comments.push({
           taskId: task.id,
           authorId: executor,
           body: `Blocked: ${t.blocked ?? ""}`,
           createdAt: step(0.5),
+          orgId: ORG_ID,
         });
       }
       if (t.status === "REVIEW" || t.status === "COMPLETED") {
@@ -648,12 +658,14 @@ async function main(): Promise<void> {
           toValue: "REVIEW",
           note: "Work completed; ready for review",
           createdAt: step(0.7),
+          orgId: ORG_ID,
         });
         comments.push({
           taskId: task.id,
           authorId: ownerId ?? executor,
           body: "Work completed. Ready for review.",
           createdAt: step(0.7),
+          orgId: ORG_ID,
         });
       }
       if (t.status === "COMPLETED") {
@@ -665,12 +677,14 @@ async function main(): Promise<void> {
           toValue: "COMPLETED",
           note: "Accepted",
           createdAt: doneAt,
+          orgId: ORG_ID,
         });
         comments.push({
           taskId: task.id,
           authorId: assigner,
           body: "Accepted. Thank you.",
           createdAt: doneAt,
+          orgId: ORG_ID,
         });
       }
       await prisma.taskEvent.createMany({ data: ev });
@@ -712,7 +726,7 @@ async function main(): Promise<void> {
   }
 
   // Help Center
-  console.warn("🌱 Seeding Help Center...");
+  console.warn("Seeding Help Center...");
   await prisma.helpArticle.deleteMany();
   await prisma.helpCategory.deleteMany();
 
@@ -855,12 +869,66 @@ async function main(): Promise<void> {
       },
     });
   }
-  console.warn("✅ Help Center seeded.");
+  console.warn("Help Center seeded.");
 
   console.warn("Seed complete (DEMO DATA).");
   console.warn("Login credentials (email / password / role):");
   for (const u of USERS) {
     console.warn(`  ${u.email.padEnd(24)} ${PASSWORD}   ${u.role}`);
+  }
+}
+
+async function main(): Promise<void> {
+  checkSafety();
+  await prismaUnscoped.organization.upsert({
+    where: { id: "org_default" },
+    update: {},
+    create: {
+      id: "org_default",
+      name: "University of Hargeisa",
+      slug: "uoh",
+      codePrefix: "CECIT",
+      plan: "ENTERPRISE",
+    },
+  });
+  await runAsTenant("org_default", seedMain);
+
+  // Vendor org + a super admin, and a second (business edition) customer to try the two-step login.
+  const pw = await hashPassword(PASSWORD);
+  await prismaUnscoped.organization.upsert({
+    where: { id: "org_eallif" },
+    update: {},
+    create: {
+      id: "org_eallif",
+      name: "eALIF",
+      slug: "eallif",
+      codePrefix: "EALIF",
+      plan: "ENTERPRISE",
+      edition: "BUSINESS",
+    },
+  });
+  await prismaUnscoped.organization.upsert({
+    where: { id: "org_somtel" },
+    update: {},
+    create: {
+      id: "org_somtel",
+      name: "Somtel Demo",
+      slug: "somtel",
+      codePrefix: "SOMTEL",
+      plan: "BUSINESS",
+      edition: "BUSINESS",
+      paidUntil: new Date(Date.now() + 30 * 86400_000),
+    },
+  });
+  for (const u of [
+    { email: "owner@eallif.test", fullName: "eALIF Owner", orgId: "org_eallif" },
+    { email: "admin@somtel.test", fullName: "Somtel Admin", orgId: "org_somtel" },
+  ]) {
+    await prismaUnscoped.user.upsert({
+      where: { email: u.email },
+      update: { passwordHash: pw, active: true },
+      create: { ...u, passwordHash: pw, role: "ADMINISTRATOR", active: true },
+    });
   }
 }
 

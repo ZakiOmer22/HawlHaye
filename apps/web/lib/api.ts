@@ -62,7 +62,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
         message = body.message || body.error;
         code = body.error;
 
-        // 🚀 CATCH MAINTENANCE MODE HERE
+        // CATCH MAINTENANCE MODE HERE
         if (res.status === 503 && code === "maintenance_mode") {
           if (typeof window !== "undefined") {
             window.dispatchEvent(new Event("maintenance_mode"));
@@ -83,6 +83,14 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       window.location.pathname !== "/change-password"
     ) {
       window.location.href = "/change-password";
+    }
+
+    if (
+      typeof window !== "undefined" &&
+      code === "org_suspended" &&
+      !window.location.pathname.startsWith("/login")
+    ) {
+      window.location.href = "/login?suspended=1";
     }
 
     throw new ApiError(res.status, message, code);

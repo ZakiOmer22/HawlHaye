@@ -185,7 +185,7 @@ function ResetForm() {
                   r.ok ? "border-emerald-500/40 bg-emerald-500/20" : "border-[#2A3754] bg-[#0B132B]"
                 }`}
               >
-                {r.ok ? "✓" : ""}
+                {r.ok ? "" : ""}
               </span>
               {r.label}
             </li>

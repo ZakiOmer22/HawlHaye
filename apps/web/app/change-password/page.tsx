@@ -238,7 +238,7 @@ export default function ChangePasswordPage() {
                           : "border-[#2A3754] bg-[#0B132B]"
                       }`}
                     >
-                      {r.ok ? "✓" : ""}
+                      {r.ok ? "" : ""}
                     </span>
                     {r.label}
                   </li>

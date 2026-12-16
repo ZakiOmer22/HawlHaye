@@ -19,9 +19,6 @@ export const check2FA: RequestHandler = async (req, _res, next) => {
   }
 
   try {
-    const settings = await getSystemSettings();
-    if (!settings?.enforce2FA) return next();
-
     const token = req.cookies?.[SESSION_COOKIE];
     if (!token) return next();
 
@@ -31,6 +28,7 @@ export const check2FA: RequestHandler = async (req, _res, next) => {
         user: {
           select: {
             role: true,
+            orgId: true,
             twoFactorEnabled: true,
             twoFAExemptUntil: true,
           },
@@ -40,6 +38,10 @@ export const check2FA: RequestHandler = async (req, _res, next) => {
 
     const u = session?.user;
     if (!u) return next();
+
+    // Each organisation sets its own 2FA policy.
+    const settings = await getSystemSettings(u.orgId);
+    if (!settings?.enforce2FA) return next();
 
     // Admins bypass, users with 2FA bypass, users in grace period bypass
     if (u.role === "ADMINISTRATOR") return next();

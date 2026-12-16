@@ -42,7 +42,7 @@ function AcceptInviteForm() {
     setError(null);
 
     try {
-      // 👇 FIX: Add the /users prefix to match your backend router mount
+      // FIX: Add the /users prefix to match your backend router mount
       await api("/users/invite/accept", {
         method: "POST",
         body: JSON.stringify({ token, password }),

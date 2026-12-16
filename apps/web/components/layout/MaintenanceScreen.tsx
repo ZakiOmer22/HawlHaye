@@ -2,7 +2,7 @@
 
 import { safeImageUrl } from "@/lib/safe-url";
 import { useState } from "react";
-import { RefreshCw, ShieldCheck, Lock, ServerCrash } from "lucide-react";
+import { RefreshCw, ShieldCheck, Lock, ServerCrash, LogOut, Building2 } from "lucide-react";
 
 interface MaintenanceScreenProps {
   branding?: {
@@ -10,13 +10,14 @@ interface MaintenanceScreenProps {
     primaryColor?: string | null;
     universityName?: string;
   } | null;
-  onRetry?: () => void; // Made optional so it NEVER crashes
+  onRetry?: () => void;
+  onLogout?: () => void;
 }
 
-export function MaintenanceScreen({ branding, onRetry }: MaintenanceScreenProps) {
+export function MaintenanceScreen({ branding, onRetry, onLogout }: MaintenanceScreenProps) {
   const [isRetrying, setIsRetrying] = useState(false);
 
-  const logo = safeImageUrl(branding?.logoUrl) || "/icon.png";
+  const logo = safeImageUrl(branding?.logoUrl);
   const uniName = branding?.universityName || "University of Hargeisa";
   const primaryColor = branding?.primaryColor || "#e8bc69";
 
@@ -26,7 +27,7 @@ export function MaintenanceScreen({ branding, onRetry }: MaintenanceScreenProps)
       if (onRetry) {
         onRetry();
       } else {
-        window.location.reload(); // Fallback if no provider passed
+        window.location.reload();
       }
       setIsRetrying(false);
     }, 800);
@@ -34,33 +35,32 @@ export function MaintenanceScreen({ branding, onRetry }: MaintenanceScreenProps)
 
   return (
     <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-app overflow-hidden">
-      {/* NEW DESIGN: Subtle Grid Background */}
       <div className="absolute inset-0 z-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none" />
-
-      {/* Decorative Glow using the Brand Color */}
       <div
         className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full blur-[150px] opacity-10 pointer-events-none"
         style={{ backgroundColor: primaryColor }}
       />
 
-      {/* Main Container */}
       <div className="relative z-10 w-full max-w-2xl px-6 flex flex-col items-center text-center space-y-8 animate-in fade-in zoom-in-95 duration-700">
-        {/* Massive Branding Area */}
         <div className="flex flex-col items-center space-y-6">
           <div className="relative">
             <div
               className="absolute inset-0 blur-2xl opacity-20"
               style={{ backgroundColor: primaryColor }}
             />
-            <img
-              src={logo}
-              alt={uniName}
-              className="relative h-28 w-28 sm:h-32 sm:w-32 object-contain rounded-3xl bg-white p-3 shadow-2xl border border-border"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src =
-                  "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xMiAydjIwIj48cGF0aCBkPSJNMTcuOTcxIDYuMDE0YTEwIDEwIDAgMCAwLTExLjk0MiAwIj48L3N2Zz4=";
-              }}
-            />
+
+            {/* FIXED LOGO FALLBACK */}
+            {logo ? (
+              <img
+                src={logo}
+                alt={uniName}
+                className="relative h-28 w-28 sm:h-32 sm:w-32 object-contain rounded-3xl bg-white p-3 shadow-2xl border border-border"
+              />
+            ) : (
+              <div className="relative h-28 w-28 sm:h-32 sm:w-32 flex items-center justify-center rounded-3xl bg-panel border border-border shadow-2xl">
+                <Building2 size={56} style={{ color: primaryColor }} />
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -76,7 +76,6 @@ export function MaintenanceScreen({ branding, onRetry }: MaintenanceScreenProps)
           </div>
         </div>
 
-        {/* The Glassmorphic Action Card */}
         <div className="w-full rounded-3xl border border-border bg-panel/60 backdrop-blur-xl shadow-2xl p-8 sm:p-12 space-y-6 mt-8">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/10 border border-amber-500/20">
             <ServerCrash className="h-8 w-8 text-amber-500 animate-pulse" />
@@ -103,6 +102,17 @@ export function MaintenanceScreen({ branding, onRetry }: MaintenanceScreenProps)
               {isRetrying ? "Checking Status..." : "Check Status Now"}
             </button>
 
+            {/* LOGOUT BUTTON */}
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                className="inline-flex items-center gap-2 text-sm font-bold text-muted hover:text-primary transition-colors mt-2"
+              >
+                <LogOut size={16} />
+                Sign out
+              </button>
+            )}
+
             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-muted mt-2">
               <Lock size={12} />
               Administrators retain full access
@@ -111,10 +121,9 @@ export function MaintenanceScreen({ branding, onRetry }: MaintenanceScreenProps)
         </div>
       </div>
 
-      {/* Footer */}
       <div className="absolute bottom-6 left-0 right-0 z-10 flex flex-col items-center justify-center gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-muted uppercase tracking-widest">
-          <ShieldCheck size={14} /> Secured by HAWLHAYE &copy; {new Date().getFullYear()}
+          <ShieldCheck size={14} /> Secured by eALIF Team &copy; {new Date().getFullYear()}
         </div>
       </div>
     </div>

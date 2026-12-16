@@ -20,6 +20,7 @@ import {
 } from "../api/client";
 import type { Me } from "../api/types";
 import { LOCK_AFTER_MS } from "../config";
+import { getPasskey } from "../lib/passkeys";
 
 type Status = "loading" | "signedOut" | "locked" | "signedIn";
 type LoginOutcome = { step: "done" } | { step: "2fa"; tempToken: string };
@@ -29,7 +30,8 @@ interface AuthValue {
   user: Me | null;
   bioAvailable: boolean;
   bioEnabled: boolean;
-  login: (email: string, password: string) => Promise<LoginOutcome>;
+  login: (email: string, password: string, workspace?: string) => Promise<LoginOutcome>;
+  loginWithPasskey: (email: string) => Promise<boolean>;
   complete2FA: (tempToken: string, code: string, isBackup: boolean) => Promise<void>;
   completeInvite: (token: string, password: string, fullName?: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -111,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await setCsrf(csrf);
       try {
         await refresh();
-      } catch (e) {
+      } catch {
         // Login succeeded but the session cookie did not stick (cookie jar / SameSite issue).
         await setCsrf(null);
         throw new ApiError(
@@ -126,11 +128,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const login = useCallback<AuthValue["login"]>(
-    async (email, password) => {
-      const r = await Api.login(email.trim().toLowerCase(), password);
+    async (email, password, workspace) => {
+      const r = await Api.login(email.trim().toLowerCase(), password, workspace);
       if (r.requires2FA) return { step: "2fa", tempToken: r.tempToken };
       await finishLogin(r.csrfToken);
       return { step: "done" };
+    },
+    [finishLogin],
+  );
+
+  const loginWithPasskey = useCallback<AuthValue["loginWithPasskey"]>(
+    async (email) => {
+      const options = await Api.passkeyLoginOptions(email.trim().toLowerCase());
+      const assertion = await getPasskey(options);
+      if (!assertion) return false; // cancelled
+      const r = await Api.passkeyLoginVerify(assertion);
+      await finishLogin(r.csrfToken);
+      return true;
     },
     [finishLogin],
   );
@@ -192,6 +206,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       bioAvailable,
       bioEnabled,
       login,
+      loginWithPasskey,
       complete2FA,
       completeInvite,
       logout,
@@ -205,6 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       bioAvailable,
       bioEnabled,
       login,
+      loginWithPasskey,
       complete2FA,
       completeInvite,
       logout,

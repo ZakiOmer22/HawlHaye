@@ -1,6 +1,6 @@
 {
   "name": "@hawl/api",
-  "version": "4.1.0",
+  "version": "6.1.0",
   "private": true,
   "scripts": {
     "dev": "dotenv -e ../../.env -- tsx watch src/index.ts",

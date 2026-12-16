@@ -97,7 +97,7 @@ if [ "$WITH_UPLOADS" = "1" ]; then
   log "Uploads extracted (uploads/ and public/uploads/). Copy into the app volumes after review."
 fi
 
-log "✅ Restore complete."
+log "Restore complete."
 log "To swap this into production:"
 log "    ALTER DATABASE ${DB_NAME} RENAME TO ${DB_NAME}_old;"
 log "    ALTER DATABASE ${RESTORE_DB_NAME} RENAME TO ${DB_NAME};"

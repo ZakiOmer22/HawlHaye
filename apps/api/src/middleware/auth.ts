@@ -3,6 +3,9 @@ import { prisma } from "../lib/prisma";
 import { hashToken } from "../lib/tokens";
 import { SESSION_COOKIE } from "../lib/cookies";
 import { env } from "../config/env";
+import { tenantStore } from "../lib/tenant";
+import { PROVIDER_ORG_ID } from "../lib/plans";
+import { orgBlockReason, blockMessage } from "../lib/billing";
 import { asyncHandler } from "./async";
 import { HttpError } from "./errors";
 
@@ -34,6 +37,15 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
           officeId: true,
           active: true,
           mustChangePassword: true,
+          orgId: true,
+          organization: {
+            select: {
+              id: true,
+              status: true,
+              paidUntil: true,
+              parent: { select: { id: true, status: true, paidUntil: true } },
+            },
+          },
         },
       },
     },
@@ -44,6 +56,13 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
   }
   if (!session.user.active) {
     throw new HttpError(403, "Account deactivated", "forbidden");
+  }
+  const isProvider =
+    session.user.orgId === PROVIDER_ORG_ID && session.user.role === "ADMINISTRATOR";
+  const org = session.user.organization;
+  if (!isProvider) {
+    const reason = orgBlockReason(org) ?? (org.parent ? orgBlockReason(org.parent) : null);
+    if (reason) throw new HttpError(403, blockMessage(reason), "org_suspended");
   }
 
   const idleMs = env.IDLE_TIMEOUT_MINUTES * 60_000;
@@ -68,6 +87,8 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
     email: session.user.email,
     role: session.user.role,
     officeId: session.user.officeId,
+    orgId: session.user.orgId,
+    isProvider,
     impersonatedById: session.impersonatedById ?? null,
   };
 
@@ -80,7 +101,8 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
     }
   }
 
-  next();
+  // Everything downstream (route handlers, services, audit, notifications) is scoped to this org.
+  tenantStore.run({ orgId: session.user.orgId }, () => next());
 });
 
 /** Sensitive actions (credentials, 2FA, approvals) are never allowed from an impersonated session. */

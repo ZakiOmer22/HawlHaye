@@ -8,6 +8,10 @@ const schema = z.object({
 
   // ── Existing ────────────────────────────────────────────────
   WEB_ORIGIN: z.string().url(),
+  /** Passkey relying-party id (defaults to the WEB_ORIGIN host). Native apps must be associated with it. */
+  PASSKEY_RP_ID: z.string().optional(),
+  /** Comma-separated android:apk-key-hash:... origins of the signed Android app. */
+  PASSKEY_ANDROID_ORIGINS: z.string().default(""),
   DATABASE_URL: z.string().min(1),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
   SESSION_TTL_HOURS: z.coerce.number().int().positive().default(8),
@@ -25,6 +29,21 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().optional(),
+
+  // ── SaaS: provider (eALIF) + billing ────────────────────────
+  /** Shared secret used by the eALIF portal (X-Provider-Key). Unset = provider API disabled. */
+  PROVIDER_API_KEY: z.string().min(32).optional(),
+  /** Org that owns the platform. Its administrators are the super admins. */
+  PROVIDER_ORG_ID: z.string().default("org_eallif"),
+  /** e.g. hawlhaye.eallif.com: tenants live at {slug}.BASE_DOMAIN. Unset = single-domain mode. */
+  BASE_DOMAIN: z.string().optional(),
+  BILLING_GRACE_DAYS: z.coerce.number().int().min(0).default(7),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  WAAFI_BASE_URL: z.string().url().default("https://api.waafipay.net/asm"),
+  WAAFI_MERCHANT_UID: z.string().optional(),
+  WAAFI_API_USER_ID: z.string().optional(),
+  WAAFI_API_KEY: z.string().optional(),
 
   // ── New: Network / headers ──────────────────────────────────
   ALLOWED_ORIGINS: z
@@ -110,7 +129,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       };
   const parsed = schema.safeParse(withDefaults);
   if (!parsed.success) {
-    console.error("❌ Invalid environment:", parsed.error.flatten().fieldErrors);
+    console.error("Invalid environment:", parsed.error.flatten().fieldErrors);
     throw new Error("Invalid environment configuration");
   }
   return parsed.data;

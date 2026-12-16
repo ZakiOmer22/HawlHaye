@@ -48,7 +48,7 @@ if (
 const results = []; // {area, name, status: PASS|FAIL|WARN|INFO|SKIP, detail}
 const add = (area, name, status, detail = "") => {
   results.push({ area, name, status, detail });
-  const icon = { PASS: "✔", FAIL: "✖", WARN: "!", INFO: "i", SKIP: "-" }[status];
+  const icon = { PASS: "", FAIL: "", WARN: "!", INFO: "i", SKIP: "-" }[status];
   console.log(`  ${icon} [${status}] ${name}${detail ? " - " + detail : ""}`);
 };
 

@@ -746,7 +746,7 @@ export default function Home() {
                 key={`${item}-${i}`}
                 className="flex items-center gap-3 rounded-full border border-border bg-panel px-5 py-3 text-sm font-semibold"
               >
-                <span className="text-accent">✦</span>
+                <span className="text-accent"></span>
                 {item}
                 <span className="text-text-faint">/</span>
               </div>

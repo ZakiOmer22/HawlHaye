@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { AppShell } from "@/components/layout/AppShell";
 import { Toaster } from "react-hot-toast";
-import { SpotlightTour } from "@/components/layout/SpotlightTour";
 import { RouteGuard } from "@/components/auth/RouteGuard";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -25,7 +24,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           success: { iconTheme: { primary: "#e8bc69", secondary: "#0F172A" } },
         }}
       />
-      <SpotlightTour />
     </AppShell>
   );
 }

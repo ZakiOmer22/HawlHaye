@@ -14,6 +14,7 @@ import {
   assertStorageAvailable,
 } from "../../middleware/upload";
 import { ticketLimiter } from "../../middleware/rateLimiter";
+import { requireOrgId } from "../../lib/tenant";
 
 // Fixed: Save to public/uploads so they are served by express.static("public")
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
@@ -145,7 +146,7 @@ ticketsRouter.post(
       if (req.file) imageUrl = await persistUpload(req.file);
 
       const ticket = await prisma.ticket.create({
-        data: { ...input, imageUrl, createdById: req.user!.id },
+        data: { orgId: requireOrgId(), ...input, imageUrl, createdById: req.user!.id },
         include: { createdBy: { select: { id: true, fullName: true, role: true } }, replies: true },
       });
 
@@ -186,7 +187,13 @@ ticketsRouter.post(
 
       const reply = await prisma.$transaction(async (tx) => {
         const created = await tx.ticketReply.create({
-          data: { ticketId, message: input.message, imageUrl, authorId: req.user!.id },
+          data: {
+            orgId: requireOrgId(),
+            ticketId,
+            message: input.message,
+            imageUrl,
+            authorId: req.user!.id,
+          },
           include: { author: { select: { id: true, fullName: true, role: true } } },
         });
 

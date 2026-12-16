@@ -2,6 +2,9 @@
 export function safeImageUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   const u = url.trim();
+  // Inline organisation logos (raster only: SVG can carry script).
+  if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u) && u.length <= 400_000)
+    return u;
   if (u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\")) return u;
   try {
     return new URL(u).protocol === "https:" ? u : null;

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import {
   ActivityIndicator,
   Animated,
+  Image,
   KeyboardAvoidingView,
   Modal as RNModal,
   Platform,
@@ -20,6 +21,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { usePrefs } from "../prefs";
 import { alpha, FONT } from "../theme";
+import logoImg from "../../assets/logo.png";
 
 export const InShell = createContext(false);
 
@@ -88,6 +90,7 @@ export function Screen({
       keyboardShouldPersistTaps="handled"
     >
       {children}
+      {inShell ? <PoweredBy /> : null}
     </ScrollView>
   ) : (
     <View style={[{ flex: 1 }, pad && { padding: 16 }, pad && { paddingBottom: 184 }]}>
@@ -101,6 +104,68 @@ export function Screen({
     >
       {inner}
     </SafeAreaView>
+  );
+}
+
+/** The web's "Powered by eALIF Team" bar. Always dark, in both themes. */
+export function PoweredBy() {
+  return (
+    <View
+      style={{
+        marginTop: 28,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: "#1C2541",
+        backgroundColor: "#0B132B",
+        overflow: "hidden",
+      }}
+    >
+      <View style={{ padding: 18, gap: 14, alignItems: "center" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View
+            style={{
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: "#2A3754",
+              backgroundColor: "#1C2541",
+              padding: 8,
+            }}
+          >
+            <Image source={logoImg} style={{ width: 28, height: 28 }} resizeMode="contain" />
+          </View>
+          <View style={{ flexShrink: 1 }}>
+            <Txt size={16} weight="800" color="#FFFFFF">
+              Powered by{" "}
+              <Txt size={16} weight="800" color="#E8BC69">
+                eALIF Team
+              </Txt>
+            </Txt>
+            <Txt size={12} weight="500" color="#A0ABC0">
+              Transforming Education Through Technology
+            </Txt>
+          </View>
+        </View>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            borderRadius: 999,
+            borderWidth: 1,
+            borderColor: "#2A3754",
+            backgroundColor: "#1C2541",
+            paddingHorizontal: 14,
+            paddingVertical: 6,
+          }}
+        >
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#34D399" }} />
+          <Txt size={11} weight="700" color="#A0ABC0" tracking={0.1}>
+            v6.1.0
+          </Txt>
+        </View>
+      </View>
+      <View style={{ height: 3, backgroundColor: "#1C2541" }} />
+    </View>
   );
 }
 
@@ -358,7 +423,6 @@ export function Chip({
   label,
   active,
   onPress,
-  color,
   dot,
 }: {
   label: string;

@@ -39,6 +39,8 @@ const liveSession = (over: Record<string, unknown> = {}) => ({
     officeId: "o1",
     active: true,
     mustChangePassword: false,
+    orgId: "org1",
+    organization: { status: "ACTIVE", parent: null },
   },
   ...over,
 });
@@ -59,6 +61,8 @@ describe("requireAuth", () => {
       email: "u@x.so",
       role: "DEAN",
       officeId: "o1",
+      orgId: "org1",
+      isProvider: false,
       impersonatedById: null,
     });
 

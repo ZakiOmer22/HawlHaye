@@ -9,6 +9,7 @@ import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
+import { requireOrgId } from "../../lib/tenant";
 
 export const dailyReportsRouter = Router();
 dailyReportsRouter.use(requireAuth);
@@ -84,6 +85,7 @@ dailyReportsRouter.put(
     const report = await prisma.dailyReport.upsert({
       where: { authorId_reportDate: { authorId: req.user!.id, reportDate: today } },
       create: {
+        orgId: requireOrgId(),
         authorId: req.user!.id,
         reportDate: today,
         body: input.body,

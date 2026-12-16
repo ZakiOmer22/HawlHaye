@@ -1,5 +1,7 @@
 "use client";
 
+import { roleLabel } from "@/lib/i18n";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -45,15 +47,6 @@ const STATUS_STYLE: Record<TaskStatus, string> = {
   COMPLETED: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
 };
 
-const ROLE_LABEL: Record<string, string> = {
-  DEAN: "Dean",
-  DEPUTY: "Deputy",
-  FACULTY_COORDINATOR: "Faculty Coordinator",
-  LABS_COORDINATOR: "Labs Coordinator",
-  ADMINISTRATOR: "Administrator",
-  LAB_TECHNICIAN: "Lab Technician",
-};
-
 interface Attachment {
   id: string;
   fileName: string;
@@ -68,6 +61,7 @@ export default function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { t } = usePreferences();
+  const { edition } = usePreferences();
 
   const [task, setTask] = useState<TaskWithActions | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -300,7 +294,9 @@ export default function TaskDetailPage() {
   const filteredDelegateUsers = delegateUsers.filter((u) => {
     if (u.id === currentUser?.id) return false; // Cannot delegate to yourself
     const q = delegateSearch.toLowerCase();
-    return u.fullName.toLowerCase().includes(q) || ROLE_LABEL[u.role]?.toLowerCase().includes(q);
+    return (
+      u.fullName.toLowerCase().includes(q) || roleLabel(u.role, edition)?.toLowerCase().includes(q)
+    );
   });
 
   // Delete Task Logic
@@ -810,7 +806,7 @@ export default function TaskDetailPage() {
                     <UserIcon size={14} className="text-accent" />
                     <span className="font-bold">{selectedDelegate.fullName}</span>
                     <span className="text-xs text-muted">
-                      ({ROLE_LABEL[selectedDelegate.role] || selectedDelegate.role})
+                      ({roleLabel(selectedDelegate.role, edition) || selectedDelegate.role})
                     </span>
                   </span>
                 ) : (
@@ -856,7 +852,9 @@ export default function TaskDetailPage() {
                         >
                           <div>
                             <p className="font-bold text-primary">{u.fullName}</p>
-                            <p className="text-xs text-muted">{ROLE_LABEL[u.role] || u.role}</p>
+                            <p className="text-xs text-muted">
+                              {roleLabel(u.role, edition) || u.role}
+                            </p>
                           </div>
                           {delegateId === u.id && <Check size={16} className="text-accent" />}
                         </button>

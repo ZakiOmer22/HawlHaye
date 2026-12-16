@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { api, apiUpload, ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { safeImageUrl } from "@/lib/safe-url";
+import { fileToLogoDataUrl } from "@/lib/logo";
 import { usePreferences } from "@/lib/preferences";
 import { EmbeddedProvider } from "@/components/admin/AdminUi";
 import { SecurityPanel } from "@/components/admin/SecurityPanel";
@@ -209,7 +210,6 @@ export default function GlobalSettingsPage() {
         storageLimitMb: data.storageLimitMb,
         enforce2FA: data.enforce2FA,
         maxLoginAttempts: data.maxLoginAttempts,
-        sessionTimeout: data.sessionTimeout,
         pagePermissions: data.pagePermissions,
         appConfig,
       };
@@ -236,11 +236,9 @@ export default function GlobalSettingsPage() {
     setError(null);
 
     try {
-      const formData = new FormData();
-      formData.append("logo", file);
-
-      const json = await apiUpload<{ data: { logoUrl: string } }>("/admin/settings/logo", formData);
-      setData((prev) => (prev ? { ...prev, logoUrl: json.data.logoUrl } : null));
+      // Stored inline (data URL) so it survives restarts on hosts with ephemeral disks.
+      const logoUrl = await fileToLogoDataUrl(file);
+      setData((prev) => (prev ? { ...prev, logoUrl } : null));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to upload logo.");
     } finally {
@@ -522,23 +520,11 @@ export default function GlobalSettingsPage() {
                         className="w-full rounded-xl border border-border bg-app px-4 py-2.5 text-sm text-primary outline-none focus:border-accent"
                       />
                     </FormGroup>
-                    <FormGroup label="Session Timeout" icon={Clock}>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          min={5}
-                          max={1440}
-                          required
-                          value={data.sessionTimeout}
-                          onChange={(e) =>
-                            setData({ ...data, sessionTimeout: parseInt(e.target.value) || 60 })
-                          }
-                          className="w-full rounded-xl border border-border bg-app px-4 py-2.5 text-sm text-primary outline-none focus:border-accent"
-                        />
-                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-muted">
-                          mins
-                        </span>
-                      </div>
+                    <FormGroup label="Session Length" icon={Clock}>
+                      <p className="rounded-xl border border-border bg-app px-4 py-2.5 text-sm text-secondary">
+                        Fixed by the platform (8 hours of inactivity-free sign-in). Not
+                        configurable.
+                      </p>
                     </FormGroup>
                   </div>
                 </div>

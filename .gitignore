@@ -29,3 +29,4 @@ hawl-backup.sql
 security-report/
 *.orig
 security-report/
+apps/mobile/_old/

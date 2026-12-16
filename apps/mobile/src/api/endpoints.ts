@@ -26,8 +26,23 @@ import type {
 
 export const Api = {
   // ── Auth ────────────────────────────────────────────────
-  login: (email: string, password: string) =>
-    data<LoginResult>("/auth/login", { method: "POST", body: { email, password } }),
+  passkeyLoginOptions: (email: string) =>
+    data<Record<string, unknown>>("/auth/passkeys/login/options", {
+      method: "POST",
+      body: { email },
+    }),
+  passkeyLoginVerify: (response: unknown) =>
+    data<{ csrfToken: string }>("/auth/passkeys/login/verify", { method: "POST", body: response }),
+  login: (email: string, password: string, workspace?: string) =>
+    data<LoginResult>("/auth/login", { method: "POST", body: { email, password, workspace } }),
+  searchWorkspaces: (q: string) =>
+    request<{ workspaces: { name: string; slug: string; logoUrl: string | null }[] }>(
+      `/workspace${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+    ),
+  workspace: (slug: string) =>
+    request<{ workspace: { name: string; slug: string; logoUrl: string | null; edition: string } }>(
+      `/workspace/${encodeURIComponent(slug)}`,
+    ),
   authenticate2FA: (tempToken: string, code: string, isBackupCode: boolean) =>
     data<{ csrfToken: string; mustChangePassword: boolean }>("/auth/2fa/authenticate", {
       method: "POST",
@@ -37,7 +52,17 @@ export const Api = {
   acceptInviteWeb: (token: string, password: string) =>
     request<unknown>("/users/invite/accept", { method: "POST", body: { token, password } }),
   me: () => data<Me>("/auth/me"),
+  onboardingStatus: () => data<{ completed: boolean }>("/auth/onboarding"),
+  onboardingComplete: () => request<void>("/auth/onboarding/complete", { method: "POST" }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  requestAccess: (b: {
+    organizationName: string;
+    contactName: string;
+    email: string;
+    phone?: string;
+    edition: "EDUCATION" | "BUSINESS";
+    website?: string;
+  }) => request<{ ok: boolean }>("/access-requests", { method: "POST", body: b }),
   forgotPassword: (email: string) =>
     request<void>("/auth/forgot-password", { method: "POST", body: { email } }),
   resetPassword: (token: string, password: string) =>

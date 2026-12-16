@@ -2,10 +2,11 @@
 import type { Prisma, Task } from "../../generated/prisma/client";
 import type { Request } from "express"; // Import Request type
 import { canTransition, COORDINATORS_CAN_ASSIGN } from "@hawl/shared";
-import { prisma } from "../../lib/prisma";
+import { prisma, prismaUnscoped, type TxClient } from "../../lib/prisma";
 import { HttpError } from "../../middleware/errors";
 import { emitNotification, emitBoardChanged } from "../../lib/events";
 import { writeAudit } from "../../lib/audit";
+import { requireOrgId } from "../../lib/tenant";
 
 type AuthedUser = NonNullable<Express.Request["user"]>;
 
@@ -98,9 +99,13 @@ async function assertCanAssignTo(actor: AuthedUser, ownerId: string): Promise<vo
   }
 }
 
-async function nextTaskCode(tx: Prisma.TransactionClient): Promise<string> {
+async function nextTaskCode(tx: TxClient): Promise<string> {
   const year = new Date().getFullYear();
-  const prefix = `CECIT-${year}-`;
+  const org = await prismaUnscoped.organization.findUnique({
+    where: { id: requireOrgId() },
+    select: { codePrefix: true },
+  });
+  const prefix = `${org?.codePrefix ?? "TASK"}-${year}-`;
   const taskClient = tx as unknown as {
     task: {
       findMany(args: {
@@ -161,6 +166,7 @@ export async function createTask(
     const code = await nextTaskCode(tx);
     const t = await tx.task.create({
       data: {
+        orgId: requireOrgId(),
         code,
         title: input.title,
         description: input.description,
@@ -175,11 +181,18 @@ export async function createTask(
       },
     });
     await tx.taskEvent.create({
-      data: { taskId: t.id, actorId: actor.id, type: "CREATED", toValue: "UNASSIGNED" },
+      data: {
+        orgId: requireOrgId(),
+        taskId: t.id,
+        actorId: actor.id,
+        type: "CREATED",
+        toValue: "UNASSIGNED",
+      },
     });
     if (input.ownerId) {
       await tx.taskEvent.create({
         data: {
+          orgId: requireOrgId(),
           taskId: t.id,
           actorId: actor.id,
           type: "ASSIGNED",
@@ -241,6 +254,7 @@ export async function assignTask(
     });
     await tx.taskEvent.create({
       data: {
+        orgId: requireOrgId(),
         taskId,
         actorId: actor.id,
         type: "ASSIGNED",
@@ -316,6 +330,7 @@ export async function transitionTask(
     const u = await tx.task.update({ where: { id: taskId }, data });
     await tx.taskEvent.create({
       data: {
+        orgId: requireOrgId(),
         taskId,
         actorId: actor.id,
         type: "STATUS_CHANGED",
@@ -378,6 +393,7 @@ export async function delegateTask(
 
     const d = await tx.delegation.create({
       data: {
+        orgId: requireOrgId(),
         taskId,
         delegateId: input.delegateId,
         delegatedById: actor.id,
@@ -387,6 +403,7 @@ export async function delegateTask(
     });
     await tx.taskEvent.create({
       data: {
+        orgId: requireOrgId(),
         taskId,
         actorId: actor.id,
         type: "DELEGATED",
@@ -463,6 +480,7 @@ export async function respondToDelegation(
 
     await tx.taskEvent.create({
       data: {
+        orgId: requireOrgId(),
         taskId,
         actorId: actor.id,
         type: action === "ACCEPTED" ? "DELEGATION_ACCEPTED" : "DELEGATION_DECLINED",
@@ -509,7 +527,7 @@ export async function softDeleteTask(
       data: { deletedAt: new Date() },
     });
     await tx.taskEvent.create({
-      data: { taskId, actorId: actor.id, type: "SOFT_DELETED" },
+      data: { orgId: requireOrgId(), taskId, actorId: actor.id, type: "SOFT_DELETED" },
     });
     return u;
   });

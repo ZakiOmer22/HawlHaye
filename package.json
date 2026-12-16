@@ -1,6 +1,6 @@
 {
   "name": "hawl",
-  "version": "4.1.0",
+  "version": "6.1.0",
   "private": true,
   "description": "HAWL - CECIT College Task Management System",
   "engines": {
@@ -40,6 +40,8 @@
   "overrides": {
     "@types/express": "^4.17.21",
     "@types/express-serve-static-core": "^4.19.5",
+    "@types/react": "18.3.33",
+    "@types/react-dom": "18.3.7",
     "effect": "^3.22.5"
   },
   "allowScripts": {

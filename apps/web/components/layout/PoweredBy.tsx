@@ -1,4 +1,7 @@
+"use client";
+
 import Image from "next/image";
+import { usePreferences } from "@/lib/preferences";
 
 /**
  * "Powered by eALIF" bar.
@@ -6,6 +9,7 @@ import Image from "next/image";
  * in globals.css — the bar stays dark in both themes.
  */
 export function PoweredBy() {
+  const { t } = usePreferences();
   return (
     <footer
       data-force-dark
@@ -22,11 +26,9 @@ export function PoweredBy() {
           </div>
           <div className="flex flex-col">
             <span className="text-xl font-extrabold text-white">
-              Powered by <span className="text-[#e8bc69]">eALIF Team</span>
+              {t("app.poweredBy")} <span className="text-[#e8bc69]">eALIF Team</span>
             </span>
-            <span className="text-sm font-medium text-[#A0ABC0]">
-              Transforming Education Through Technology
-            </span>
+            <span className="text-sm font-medium text-[#A0ABC0]">{t("app.tagline")}</span>
           </div>
         </div>
 
@@ -41,7 +43,7 @@ export function PoweredBy() {
               aria-hidden="true"
             />
             <span className="font-mono text-xs font-bold tracking-widest text-[#A0ABC0]">
-              v4.1.0
+              v6.1.0
             </span>
           </div>
         </div>

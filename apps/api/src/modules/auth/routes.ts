@@ -5,7 +5,9 @@ import { makeLimiter } from "../../lib/rate-limit";
 import { passwordConfirmLimiter, authLimiter } from "../../middleware/rateLimiter";
 import { loginSchema } from "@hawl/shared";
 import { z } from "zod";
-import { prisma } from "../../lib/prisma";
+import { prisma, prismaUnscoped } from "../../lib/prisma";
+import { PROVIDER_ORG_ID } from "../../lib/plans";
+import { orgBlockReason, blockMessage } from "../../lib/billing";
 import { hashPassword, verifyPassword } from "../../lib/password";
 import { passwordSchema } from "../../lib/password-policy";
 import { generateToken, hashToken } from "../../lib/tokens";
@@ -76,10 +78,9 @@ const twoFactorLimiter = makeLimiter({
 type SystemSettings = Awaited<ReturnType<typeof getSystemSettings>>;
 
 function sessionTtlMs(settings: SystemSettings): number {
-  // The admin setting can only SHORTEN sessions; env.SESSION_TTL_HOURS is the hard ceiling.
-  const ceiling = env.SESSION_TTL_HOURS * 60;
-  const minutes = Math.min(settings?.sessionTimeout ?? ceiling, ceiling);
-  return minutes * 60_000;
+  // Fixed platform-wide: env.SESSION_TTL_HOURS. The per-org setting was retired.
+  void settings;
+  return env.SESSION_TTL_HOURS * 3_600_000;
 }
 
 const DEFAULT_MATRIX = {
@@ -193,10 +194,20 @@ authRouter.post(
   "/login",
   loginLimiter,
   asyncHandler(async (req, res) => {
-    const input = loginSchema.parse(req.body);
-    const settings = await getSystemSettings();
+    // Optional workspace binding (two-step login): the account must belong to the picked workspace.
+    const { workspace, ...credentials } = (req.body ?? {}) as Record<string, unknown>;
+    const input = loginSchema.parse(credentials);
+    const slug = typeof workspace === "string" ? workspace.toLowerCase().slice(0, 60) : null;
 
-    const user = await prisma.user.findUnique({ where: { email: input.email } });
+    let user = await prisma.user.findUnique({ where: { email: input.email } });
+    if (user && slug) {
+      const w = await prismaUnscoped.organization.findUnique({
+        where: { slug },
+        select: { id: true },
+      });
+      if (!w || w.id !== user.orgId) user = null; // same answer as an unknown account: no cross-org probing
+    }
+    const settings = await getSystemSettings(user?.orgId);
 
     if (!user || !user.passwordHash) {
       await verifyPassword(await getDummyHash(), input.password); // equalise timing
@@ -265,6 +276,31 @@ authRouter.post(
         reason: "deactivated",
       });
       throw new HttpError(403, "Account deactivated", "forbidden");
+    }
+
+    {
+      const org = await prismaUnscoped.organization.findUnique({
+        where: { id: user.orgId },
+        select: {
+          id: true,
+          status: true,
+          paidUntil: true,
+          parent: { select: { id: true, status: true, paidUntil: true } },
+        },
+      });
+      const isProvider = user.orgId === PROVIDER_ORG_ID && user.role === "ADMINISTRATOR";
+      const reason = !org
+        ? "suspended"
+        : (orgBlockReason(org) ?? (org.parent ? orgBlockReason(org.parent) : null));
+      if (!isProvider && reason) {
+        logSecurityEvent("LOGIN_FAILED", {
+          userId: user.id,
+          email: user.email,
+          ip: req.ip,
+          reason,
+        });
+        throw new HttpError(403, blockMessage(reason), "org_suspended");
+      }
     }
 
     if (user.twoFactorEnabled) {
@@ -575,6 +611,7 @@ authRouter.post(
       const created = await tx.user.upsert({
         where: { email: invite.email },
         create: {
+          orgId: invite.orgId,
           email: invite.email,
           fullName: input.fullName ?? invite.email.split("@")[0],
           passwordHash,
@@ -687,10 +724,25 @@ authRouter.get(
     }
 
     const twoFAStatus = compute2FAStatus(user);
-    const settings = await getSystemSettings();
+    const settings = await getSystemSettings(req.user!.orgId);
+    const org = await prismaUnscoped.organization.findUnique({
+      where: { id: req.user!.orgId },
+      select: {
+        name: true,
+        slug: true,
+        logoUrl: true,
+        plan: true,
+        edition: true,
+        roleLabels: true,
+        paidUntil: true,
+        trialEndsAt: true,
+      },
+    });
 
     res.json({
       data: {
+        isProvider: req.user!.isProvider,
+        organization: org,
         id: user.id,
         email: user.email,
         fullName: user.fullName,

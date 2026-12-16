@@ -36,6 +36,7 @@ import { signAttachmentToken, verifyAttachmentToken } from "../../lib/signedUrl"
 import { env } from "../../config/env";
 import { assertStorageAvailable } from "../../middleware/upload"; // ADDED IMPORT
 import xss from "xss";
+import { requireOrgId } from "../../lib/tenant";
 
 // Attachment fields that are safe to return. `storageKey` (the on-disk file name) is deliberately
 // left out: clients download through the authenticated /download or signed /view endpoints by id.
@@ -330,6 +331,7 @@ tasksRouter.patch(
     const updated = await prisma.task.update({ where: { id }, data: input });
     await prisma.taskEvent.create({
       data: {
+        orgId: requireOrgId(),
         taskId: id,
         actorId: req.user!.id,
         type: "STATUS_CHANGED",
@@ -511,10 +513,10 @@ tasksRouter.post(
     const input = commentSchema.parse(req.body);
     const comment = await prisma.$transaction(async (tx) => {
       const c = await tx.comment.create({
-        data: { taskId: id, authorId: req.user!.id, body: input.body },
+        data: { orgId: requireOrgId(), taskId: id, authorId: req.user!.id, body: input.body },
       });
       await tx.taskEvent.create({
-        data: { taskId: id, actorId: req.user!.id, type: "COMMENTED" },
+        data: { orgId: requireOrgId(), taskId: id, actorId: req.user!.id, type: "COMMENTED" },
       });
       return c;
     });
@@ -600,6 +602,7 @@ tasksRouter.post(
     const attachment = await prisma.$transaction(async (tx) => {
       const a = await tx.attachment.create({
         data: {
+          orgId: requireOrgId(),
           taskId: id,
           uploadedById: req.user!.id,
           fileName: req.file!.originalname,
@@ -610,7 +613,13 @@ tasksRouter.post(
         select: ATTACHMENT_SELECT,
       });
       await tx.taskEvent.create({
-        data: { taskId: id, actorId: req.user!.id, type: "ATTACHED", note: req.file!.originalname },
+        data: {
+          orgId: requireOrgId(),
+          taskId: id,
+          actorId: req.user!.id,
+          type: "ATTACHED",
+          note: req.file!.originalname,
+        },
       });
       return a;
     });

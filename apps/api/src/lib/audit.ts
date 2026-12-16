@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { Request } from "express";
 import type { Prisma } from "../generated/prisma/client";
 import { prisma } from "./prisma";
+import { currentOrgId } from "./tenant";
 import { env } from "../config/env";
 
 type AuditInput = {
@@ -80,11 +81,15 @@ export async function writeAudit(input: AuditInput) {
       : rawMeta
   ) as Prisma.InputJsonValue | undefined;
 
+  const orgId: string | null = req?.user?.orgId ?? currentOrgId() ?? null;
+
   return prisma.$transaction(async (tx) => {
     // Serialise writes so the chain cannot fork under concurrency.
-    await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${CHAIN_LOCK_KEY})`);
+    // One chain per organisation (null = platform / pre-auth events).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CHAIN_LOCK_KEY}, hashtext(${orgId ?? "__platform__"}))`;
 
     const last = await tx.auditLog.findFirst({
+      where: { orgId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { hash: true, createdAt: true },
     });
@@ -109,6 +114,7 @@ export async function writeAudit(input: AuditInput) {
     return tx.auditLog.create({
       data: {
         ...rest,
+        orgId,
         ip,
         userAgent,
         meta: normalizeMeta(meta) as Prisma.InputJsonValue,
@@ -140,9 +146,12 @@ const VERIFY_BATCH = 500;
  *     (written by an older, buggy canonicalisation); their links are still enforced.
  * Rows with an empty hash predate the chain and are ignored.
  */
-export async function verifyAuditChain(fromDate?: Date): Promise<AuditVerifyResult> {
+export async function verifyAuditChain(
+  fromDate?: Date,
+  chainOrgId: string | null = currentOrgId() ?? null,
+): Promise<AuditVerifyResult> {
   const slim = await prisma.auditLog.findMany({
-    where: { hash: { not: "" } },
+    where: { hash: { not: "" }, orgId: chainOrgId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, createdAt: true, hash: true, prevHash: true, action: true },
   });
@@ -178,7 +187,7 @@ export async function verifyAuditChain(fromDate?: Date): Promise<AuditVerifyResu
   for (let i = startIdx; i < ordered.length; i += VERIFY_BATCH) {
     const batch = ordered.slice(i, i + VERIFY_BATCH);
     const full = await prisma.auditLog.findMany({
-      where: { id: { in: batch.map((r) => r.id) } },
+      where: { id: { in: batch.map((r) => r.id) }, orgId: chainOrgId },
       select: {
         id: true,
         actorId: true,

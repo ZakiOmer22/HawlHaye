@@ -1,7 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { LANGUAGES, dirFor, translate, type Language, type TranslationKey } from "./i18n";
+import { setRoleOverrides, type RoleLabels } from "./i18n/edition";
+import {
+  LANGUAGES,
+  dirFor,
+  translate,
+  type Edition,
+  type Language,
+  type TranslationKey,
+} from "./i18n";
 
 export type Theme = "dark" | "light";
 
@@ -13,12 +21,18 @@ interface PreferencesValue {
   setLanguage: (l: Language) => void;
   setTheme: (t: Theme) => void;
   t: (key: TranslationKey, vars?: Vars) => string;
+  /** Vocabulary edition of the current organisation (university vs business). */
+  edition: Edition;
+  setEdition: (e: Edition) => void;
+  roleLabels: RoleLabels;
+  setRoleLabels: (o: RoleLabels | null | undefined) => void;
 }
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
 
 const LANG_KEY = "hawl-lang";
 const THEME_KEY = "hawl-theme";
+const EDITION_KEY = "hawl-edition";
 
 function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -75,14 +89,48 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     [language],
   );
 
+  const [edition, setEditionState] = useState<Edition>("EDUCATION");
+  useEffect(() => {
+    try {
+      const v = window.localStorage.getItem(EDITION_KEY);
+      if (v === "BUSINESS" || v === "EDUCATION") setEditionState(v);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const setEdition = useCallback((e: Edition) => {
+    setEditionState(e);
+    try {
+      window.localStorage.setItem(EDITION_KEY, e);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const [roleLabels, setRoleLabelsState] = useState<RoleLabels>({});
+  const setRoleLabels = useCallback((o: RoleLabels | null | undefined) => {
+    setRoleOverrides(o);
+    setRoleLabelsState(o ?? {});
+  }, []);
+
   const t = useCallback(
-    (key: TranslationKey, vars?: Vars) => translate(language, key, vars),
-    [language],
+    (key: TranslationKey, vars?: Vars) => translate(language, key, vars, edition),
+    [language, edition],
   );
 
   const value = useMemo<PreferencesValue>(
-    () => ({ language, theme, setLanguage, setTheme, t }),
-    [language, theme, setLanguage, setTheme, t],
+    () => ({
+      language,
+      theme,
+      setLanguage,
+      setTheme,
+      t,
+      edition,
+      setEdition,
+      roleLabels,
+      setRoleLabels,
+    }),
+    [language, theme, setLanguage, setTheme, t, edition, setEdition, roleLabels, setRoleLabels],
   );
 
   // Hide children until we've hydrated from localStorage so we don't

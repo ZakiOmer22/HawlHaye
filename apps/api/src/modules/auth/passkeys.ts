@@ -22,8 +22,17 @@ import { verifyPassword } from "../../lib/password";
 import { getSystemSettings } from "../../middleware/settings";
 import { logger } from "../../lib/logger";
 
-const rpID = env.NODE_ENV === "production" ? new URL(env.WEB_ORIGIN).hostname : "localhost";
-const expectedOrigin = env.WEB_ORIGIN;
+const rpID =
+  env.PASSKEY_RP_ID ??
+  (env.NODE_ENV === "production" ? new URL(env.WEB_ORIGIN).hostname : "localhost");
+// Web origin, plus native-app origins: iOS reports https://<rpID>; Android reports
+// android:apk-key-hash:<base64url sha256 of the signing cert> (list them in PASSKEY_ANDROID_ORIGINS).
+const expectedOrigin: string[] = [
+  env.WEB_ORIGIN,
+  ...env.PASSKEY_ANDROID_ORIGINS.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+];
 
 // Challenges expire after 5 minutes
 const CHALLENGE_TTL_MS = 5 * 60_000;
@@ -318,8 +327,8 @@ passkeysRouter.post(
 
     const user = passkey.user;
     const token = generateToken();
-    const ceiling = env.SESSION_TTL_HOURS * 60;
-    const ttlMs = Math.min(settings?.sessionTimeout ?? ceiling, ceiling) * 60_000;
+    void settings;
+    const ttlMs = env.SESSION_TTL_HOURS * 3_600_000;
     const expiresAt = new Date(Date.now() + ttlMs);
 
     await prisma.session.create({

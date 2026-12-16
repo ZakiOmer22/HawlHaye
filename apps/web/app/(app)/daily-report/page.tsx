@@ -1,5 +1,8 @@
 "use client";
 
+import { roleLabel } from "@/lib/i18n";
+import { usePreferences } from "@/lib/preferences";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -66,11 +69,6 @@ const STATUS_LABEL: Record<CoordinatorStatus["status"], string> = {
   MISSING: "Not submitted",
   NOT_REQUIRED: "Not required (Friday)",
 };
-const ROLE_LABEL: Record<string, string> = {
-  FACULTY_COORDINATOR: "Faculty Coordinator",
-  LABS_COORDINATOR: "Labs Coordinator",
-};
-
 const timeFmt = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
@@ -332,6 +330,7 @@ function CoordinatorView() {
 
 // ── Dean / Deputy: Overview with Search & Filter ───────────────
 function OverviewView() {
+  const { edition } = usePreferences();
   const [date, setDate] = useState("");
   const [state, setState] = useState<OverviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -476,7 +475,7 @@ function OverviewView() {
                 <div>
                   <p className="font-bold text-primary text-lg">{c.fullName}</p>
                   <p className="text-xs text-muted font-medium">
-                    {ROLE_LABEL[c.role] ?? c.role}
+                    {roleLabel(c.role, edition) ?? c.role}
                     {c.office?.name ? ` · ${c.office.name}` : ""}
                   </p>
                 </div>

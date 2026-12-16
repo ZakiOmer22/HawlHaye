@@ -18,6 +18,8 @@ import { env } from "../../config/env";
 import { sendInviteEmail } from "../../lib/mailer";
 import { assignableUsersFor } from "../tasks/service";
 import { logger } from "../../lib/logger";
+import { requireOrgId } from "../../lib/tenant";
+import { assertUserSlot } from "../../lib/plans";
 
 export const usersRouter = Router();
 
@@ -89,6 +91,7 @@ usersRouter.post(
 
       const newUser = await tx.user.create({
         data: {
+          orgId: invite.orgId,
           email: invite.email,
           passwordHash,
           fullName: invite.fullName || invite.email.split("@")[0],
@@ -245,6 +248,7 @@ usersRouter.patch(
             data: [...new Set(input.coordinatorIds)].map((coordinatorId) => ({
               coordinatorId,
               administratorId: id,
+              orgId: requireOrgId(),
             })),
           });
         }
@@ -326,6 +330,7 @@ usersRouter.post(
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     const input = inviteSchema.parse(req.body);
+    await assertUserSlot(requireOrgId());
     const existing = await prisma.user.findUnique({ where: { email: input.email } });
     if (existing?.passwordHash) {
       throw new HttpError(409, "User already exists", "conflict");
@@ -357,6 +362,7 @@ usersRouter.post(
     } else {
       invite = await prisma.invite.create({
         data: {
+          orgId: requireOrgId(),
           email: input.email,
           role: input.role,
           officeId: input.officeId,

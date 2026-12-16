@@ -12,17 +12,44 @@
       "infoPlist": {
         "NSFaceIDUsageDescription": "Unlock HAWLHAYE with Face ID.",
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "associatedDomains": ["webcredentials:hawlhaye.vercel.app"]
     },
     "android": {
       "package": "so.edu.cecit.hawlhaye",
       "allowBackup": false,
-      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT"]
+      "permissions": ["USE_BIOMETRIC", "USE_FINGERPRINT"],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0A101F"
+      },
+      "versionCode": 1
     },
-    "plugins": ["expo-secure-store", "expo-local-authentication", "expo-web-browser"],
+    "plugins": [
+      "expo-secure-store",
+      "expo-local-authentication",
+      "expo-web-browser",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-logo.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#0A101F",
+          "dark": {
+            "image": "./assets/splash-logo.png",
+            "backgroundColor": "#0A101F"
+          }
+        }
+      ]
+    ],
     "extra": {
-      "apiUrl": "https://hawl-haye.vercel.app",
-      "webOrigin": "https://hawl-haye.vercel.app"
-    }
+      "apiUrl": "https://hawlhaye.onrender.com",
+      "webOrigin": "https://hawlhaye.vercel.app",
+      "eas": {
+        "projectId": "d71e26c5-f78c-46e8-956c-bd14dd148183"
+      }
+    },
+    "icon": "./assets/icon.png"
   }
 }

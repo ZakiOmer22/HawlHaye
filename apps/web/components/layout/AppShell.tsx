@@ -9,7 +9,7 @@ import { Logo } from "../ui/Logo";
 import { safeImageUrl } from "@/lib/safe-url";
 import { PreferencesProvider, usePreferences } from "@/lib/preferences";
 import { RealtimeProvider } from "@/lib/realtime";
-import { LANGUAGES, type TranslationKey } from "@/lib/i18n";
+import { LANGUAGES, roleLabel as roleLabelFor, type TranslationKey } from "@/lib/i18n";
 import type { LucideIcon } from "lucide-react";
 import {
   LogOut,
@@ -57,6 +57,9 @@ import { TourConfetti } from "./TourConfetti";
 import { Modal } from "@/components/ui/Modal";
 
 type AppUser = User & {
+  /** Administrator of the vendor organisation. */
+  isProvider?: boolean;
+  organization?: { name: string; plan: string; trialEndsAt: string | null } | null;
   branding?: {
     logoUrl?: string | null;
     primaryColor?: string | null;
@@ -108,31 +111,37 @@ const ACADEMIC_NAV: NavItem[] = [
 const SYSADMIN_DIRECT_NAV: {
   href: string;
   label: string;
-  labelKey?: TranslationKey;
+  labelKey: TranslationKey;
+  icon: LucideIcon;
+  providerOnly?: boolean;
+}[] = [
+  {
+    href: "/admin/system",
+    label: "System Health",
+    labelKey: "nav.systemHealth",
+    icon: Activity,
+    providerOnly: true,
+  },
+  { href: "/admin/settings", label: "Settings", labelKey: "nav.settings", icon: Settings2 },
+  { href: "/admin/users", label: "Users", labelKey: "nav.users", icon: Users },
+];
+
+const MANAGEMENT_NAV: {
+  href: string;
+  label: string;
+  labelKey: TranslationKey;
   icon: LucideIcon;
 }[] = [
-  { href: "/admin/system", label: "System Health", icon: Activity },
-  { href: "/admin/settings", label: "Settings", icon: Settings2 },
-  // Security check-up and Backups are tabs inside Settings.
-  // { href: "/admin/billing", label: "Billing", icon: CreditCard },
-  { href: "/admin/users", label: "Users", icon: Users },
+  {
+    href: "/admin/hierarchy",
+    label: "Reporting Lines",
+    labelKey: "nav.reportingLines",
+    icon: Users,
+  },
+  { href: "/admin/offices", label: "Offices", labelKey: "nav.offices", icon: Building2 },
+  { href: "/admin/categories", label: "Categories", labelKey: "nav.categories", icon: Tag },
+  { href: "/admin/audit", label: "Audit Log", labelKey: "nav.audit", icon: ScrollText },
 ];
-
-const MANAGEMENT_NAV = [
-  { href: "/admin/hierarchy", label: "Reporting Lines", icon: Users },
-  { href: "/admin/offices", label: "Offices", icon: Building2 },
-  { href: "/admin/categories", label: "Categories", icon: Tag },
-  { href: "/admin/audit", label: "Audit Log", icon: ScrollText },
-];
-
-const ROLE_LABEL: Record<string, string> = {
-  DEAN: "Dean",
-  DEPUTY: "Deputy",
-  FACULTY_COORDINATOR: "Faculty Coordinator",
-  LABS_COORDINATOR: "Labs Coordinator",
-  ADMINISTRATOR: "Administrator",
-  LAB_TECHNICIAN: "Lab Technician",
-};
 
 function hexToRgb(hex: string) {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
@@ -141,8 +150,6 @@ function hexToRgb(hex: string) {
     : "232, 188, 105";
 }
 
-// Google Drive "share" links are HTML pages, not images. Convert them to a loadable image URL.
-// (File must be shared as "Anyone with the link".)
 function resolveLogoUrl(rawUrl?: string | null) {
   const url = safeImageUrl(rawUrl);
   if (!url) return DEFAULT_LOGO;
@@ -187,12 +194,24 @@ function ShellInner({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { language, theme, setLanguage, setTheme, t } = usePreferences();
+  const { language, theme, setLanguage, setTheme, t, edition, setEdition, setRoleLabels } =
+    usePreferences();
 
   const [user, setUser] = useState<AppUser>(initialUser);
+  const orgEdition = user.organization?.edition;
+  useEffect(() => {
+    if (orgEdition) setEdition(orgEdition);
+  }, [orgEdition, setEdition]);
+  const roleLabelsKey = JSON.stringify(user.organization?.roleLabels ?? null);
+  useEffect(() => {
+    setRoleLabels(JSON.parse(roleLabelsKey));
+  }, [roleLabelsKey, setRoleLabels]);
   const branding = user.branding || {};
   const primaryColor = branding.primaryColor || DEFAULT_PRIMARY;
-  const uniName = branding.universityName || DEFAULT_UNI_NAME;
+
+  // FIXED: Prioritize the organization name over the hardcoded fallback
+  const uniName = user.organization?.name || branding.universityName || DEFAULT_UNI_NAME;
+
   const logoUrl = resolveLogoUrl(branding.logoUrl);
   const userPermissions = user.permissions || {};
   const accentRgb = hexToRgb(primaryColor);
@@ -221,8 +240,6 @@ function ShellInner({
 
   const allowedAcademicNav = ACADEMIC_NAV.filter((item) => {
     if (user.role === "ADMINISTRATOR") return true;
-    // Only trust the saved permission matrix for routes it knows about; routes added after the matrix
-    // was saved (e.g. /daily-report) fall back to the role list instead of silently disappearing.
     if (Object.keys(userPermissions).length > 0 && item.href in userPermissions) {
       return userPermissions[item.href] === true;
     }
@@ -231,7 +248,6 @@ function ShellInner({
 
   const allowedManagementNav = MANAGEMENT_NAV.filter((item) => {
     if (user.role === "ADMINISTRATOR") return true;
-    // Routes added after the permission matrix was saved (e.g. Reporting Lines) fall back to role rules.
     if (Object.keys(userPermissions).length > 0 && item.href in userPermissions) {
       return userPermissions[item.href] === true;
     }
@@ -245,10 +261,20 @@ function ShellInner({
       : ["DEAN", "DEPUTY"].includes(user.role));
 
   const adminDropdownLinks = [
-    ...(canViewUsers ? [{ href: "/admin/users", label: "Users", icon: Users }] : []),
+    ...(canViewUsers
+      ? [
+          {
+            href: "/admin/users",
+            label: "Users",
+            labelKey: "nav.users" as TranslationKey,
+            icon: Users,
+          },
+        ]
+      : []),
     ...allowedManagementNav,
   ];
 
+  const sysNav = SYSADMIN_DIRECT_NAV.filter((i) => !i.providerOnly || user.isProvider);
   const isSysAdmin = user.role === "ADMINISTRATOR";
   const isAdminRole = ["DEAN", "DEPUTY", "ADMINISTRATOR"].includes(user.role);
   const mobileDock: NavItem[] = isSysAdmin
@@ -264,7 +290,7 @@ function ShellInner({
           allowedAcademicNav.find((n) => n.href === "/delegations"),
       ].filter(Boolean) as NavItem[]);
 
-  const roleLabel = ROLE_LABEL[user.role] ?? user.role;
+  const roleLabel = roleLabelFor(user.role, edition);
   const initial = user.fullName.charAt(0).toUpperCase();
 
   useEffect(() => {
@@ -275,7 +301,6 @@ function ShellInner({
           setUser((prev) => ({
             ...prev,
             ...res.data,
-            // never let a sync wipe branding if /auth/me omits a field
             branding: { ...(prev.branding ?? {}), ...(res.data.branding ?? {}) },
           }));
           setImpersonation(res.data.impersonatedBy ?? null);
@@ -284,7 +309,7 @@ function ShellInner({
         /* ignore */
       }
     };
-    syncUser(); // run once on mount so branding/permissions load immediately
+    syncUser();
     window.addEventListener("focus", syncUser);
     const interval = setInterval(syncUser, 30000);
     return () => {
@@ -300,7 +325,6 @@ function ShellInner({
       /* ignore */
     }
 
-    // Clear Service Worker cache so the next user does not see this user's data
     if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage("CLEAR_CACHE");
     }
@@ -428,7 +452,7 @@ function ShellInner({
             disabled={stoppingImpersonation}
             className="shrink-0 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-bold text-amber-500 hover:bg-[#1E293B] transition disabled:opacity-50"
           >
-            {stoppingImpersonation ? "Returning…" : "Return to Admin"}
+            {stoppingImpersonation ? "Returning..." : "Return to Admin"}
           </button>
         </div>
       )}
@@ -451,7 +475,6 @@ function ShellInner({
               onError={(e) => {
                 const img = e.currentTarget;
                 if (img.src.endsWith(DEFAULT_LOGO)) {
-                  // default logo also failed -> show the "UOH" text fallback
                   img.style.display = "none";
                   img.parentElement?.nextElementSibling?.classList.remove("hidden");
                 } else {
@@ -466,7 +489,7 @@ function ShellInner({
               {uniName}
             </span>
             <span className="text-[9px] sm:text-[10px] uppercase font-bold tracking-[0.2em] text-[var(--accent)] mt-0.5">
-              Institution Portal
+              {t("app.portal")}
             </span>
           </div>
         </div>
@@ -477,7 +500,7 @@ function ShellInner({
             className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-[var(--accent)] to-[#f1cf8b] px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-[#0F172A] shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)] hover:shadow-[0_0_20px_rgba(var(--accent-rgb),0.5)] transition-all hover:-translate-y-0.5 flex-shrink-0"
           >
             <Mail size={14} className="sm:w-4 sm:h-4" />
-            <span className="hidden sm:inline">Contact Publisher</span>
+            <span className="hidden sm:inline">{t("nav.contactPublisher")}</span>
             <span className="sm:hidden">Publisher</span>
           </button>
         )}
@@ -519,7 +542,7 @@ function ShellInner({
                     }}
                     className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${allowedAcademicNav.some((a) => isActive(a.href)) ? "bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent)] border border-[rgba(var(--accent-rgb),0.3)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                   >
-                    <LayoutGrid size={16} /> Academic{" "}
+                    <LayoutGrid size={16} /> {t("nav.academic")}{" "}
                     <ChevronDown
                       size={14}
                       className={`transition-transform ${academicMenuOpen ? "rotate-180" : ""}`}
@@ -547,7 +570,7 @@ function ShellInner({
                   )}
                 </div>
 
-                {SYSADMIN_DIRECT_NAV.map((item) => {
+                {sysNav.map((item) => {
                   const Icon = item.icon;
                   const active = isActive(item.href);
                   return (
@@ -556,7 +579,7 @@ function ShellInner({
                       href={item.href}
                       className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${active ? "bg-[var(--accent)] text-[#0F172A] shadow-[0_0_15px_rgba(var(--accent-rgb),0.35)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                     >
-                      <Icon size={16} /> {item.labelKey ? t(item.labelKey) : item.label}
+                      <Icon size={16} /> {t(item.labelKey)}
                     </Link>
                   );
                 })}
@@ -569,7 +592,7 @@ function ShellInner({
                     }}
                     className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${allowedManagementNav.some((a) => isActive(a.href)) ? "bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent)] border border-[rgba(var(--accent-rgb),0.3)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                   >
-                    <Settings2 size={16} /> Management{" "}
+                    <Settings2 size={16} /> {t("nav.management")}{" "}
                     <ChevronDown
                       size={14}
                       className={`transition-transform ${adminMenuOpen ? "rotate-180" : ""}`}
@@ -588,7 +611,7 @@ function ShellInner({
                               onClick={() => setAdminMenuOpen(false)}
                               className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#0F172A] hover:text-white"}`}
                             >
-                              <Icon size={16} /> {link.label}
+                              <Icon size={16} /> {t(link.labelKey)}
                             </Link>
                           );
                         })}
@@ -601,7 +624,7 @@ function ShellInner({
                   href="/support"
                   className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${isActive("/support") ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                 >
-                  <Ticket size={16} /> Support
+                  <Ticket size={16} /> {t("nav.support")}
                 </Link>
               </>
             ) : (
@@ -626,7 +649,7 @@ function ShellInner({
                       onClick={() => setAdminMenuOpen(!adminMenuOpen)}
                       className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${adminDropdownLinks.some((a) => isActive(a.href)) ? "bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent)] border border-[rgba(var(--accent-rgb),0.3)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                     >
-                      <Settings2 size={16} /> Management{" "}
+                      <Settings2 size={16} /> {t("nav.management")}{" "}
                       <ChevronDown
                         size={14}
                         className={`transition-transform ${adminMenuOpen ? "rotate-180" : ""}`}
@@ -645,7 +668,7 @@ function ShellInner({
                                 onClick={() => setAdminMenuOpen(false)}
                                 className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#0F172A] hover:text-white"}`}
                               >
-                                <Icon size={16} /> {link.label}
+                                <Icon size={16} /> {t(link.labelKey)}
                               </Link>
                             );
                           })}
@@ -659,7 +682,7 @@ function ShellInner({
                   href="/support"
                   className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${isActive("/support") ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                 >
-                  <Ticket size={16} /> Support
+                  <Ticket size={16} /> {t("nav.support")}
                 </Link>
               </>
             )}
@@ -670,7 +693,7 @@ function ShellInner({
               onClick={() => setSearchOpen(true)}
               className="hidden sm:flex items-center gap-2 rounded-lg border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-medium text-[#94A3B8] hover:text-white hover:border-[#475569] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <Search size={14} /> <span>Search...</span>{" "}
+              <Search size={14} /> <span>{t("nav.search")}</span>{" "}
               <kbd
                 suppressHydrationWarning
                 className="hidden sm:inline-flex h-5 items-center rounded border border-[#334155] bg-[#0F172A] px-1.5 font-mono text-[10px] font-bold"
@@ -679,7 +702,9 @@ function ShellInner({
               </kbd>
             </button>
 
-            <NotificationBell />
+            <div data-tour="notifications">
+              <NotificationBell />
+            </div>
 
             <div className="relative" ref={userMenuRef}>
               <button
@@ -985,7 +1010,7 @@ function ShellInner({
               }}
               className="flex items-center gap-3 w-full rounded-xl border border-[#334155] bg-[#1E293B] px-4 py-3 text-base font-bold text-[#CBD5E1] hover:text-white transition mb-4"
             >
-              <Search size={20} /> Search...
+              <Search size={20} /> {t("nav.search")}
             </button>
 
             <nav className="flex-1 flex flex-col gap-1">
@@ -1007,9 +1032,9 @@ function ShellInner({
               {isSysAdmin && (
                 <div className="mt-4 pt-4 border-t border-[#334155]">
                   <p className="px-4 text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-2 flex items-center gap-2">
-                    <Activity size={12} /> System Admin
+                    <Activity size={12} /> {t("nav.systemAdmin")}
                   </p>
-                  {SYSADMIN_DIRECT_NAV.map((link) => {
+                  {sysNav.map((link) => {
                     const Icon = link.icon;
                     const active = isActive(link.href);
                     return (
@@ -1019,7 +1044,7 @@ function ShellInner({
                         onClick={() => setMobileMenuOpen(false)}
                         className={`flex items-center gap-3 rounded-xl px-4 py-3 text-base font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white"}`}
                       >
-                        <Icon size={20} /> {link.labelKey ? t(link.labelKey) : link.label}
+                        <Icon size={20} /> {t(link.labelKey)}
                       </Link>
                     );
                   })}
@@ -1029,7 +1054,7 @@ function ShellInner({
               {isAdminRole && adminDropdownLinks.length > 0 && (
                 <div className="mt-4 pt-4 border-t border-[#334155]">
                   <p className="px-4 text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-2 flex items-center gap-2">
-                    <Settings2 size={12} /> Management
+                    <Settings2 size={12} /> {t("nav.management")}
                   </p>
                   {adminDropdownLinks.map((link) => {
                     const Icon = link.icon;
@@ -1041,7 +1066,7 @@ function ShellInner({
                         onClick={() => setMobileMenuOpen(false)}
                         className={`flex items-center gap-3 rounded-xl px-4 py-3 text-base font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white"}`}
                       >
-                        <Icon size={20} /> {link.label}
+                        <Icon size={20} /> {t(link.labelKey)}
                       </Link>
                     );
                   })}
@@ -1171,7 +1196,7 @@ function ShellInner({
           className="flex flex-1 flex-col items-center justify-center gap-1 py-2 rounded-xl text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white transition-colors"
         >
           <Menu size={20} />
-          <span className="text-[10px] font-bold">Menu</span>
+          <span className="text-[10px] font-bold">{t("nav.menu")}</span>
         </button>
       </div>
 

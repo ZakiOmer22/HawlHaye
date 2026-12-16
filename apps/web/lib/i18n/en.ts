@@ -1308,6 +1308,19 @@ export const en = {
   "dash.col.total": "Total",
   "dash.empty.blocked": "No blocked tasks match.",
   "dash.empty.review": "Nothing waiting for approval matches.",
+  "nav.academic": "Academic",
+  "nav.management": "Management",
+  "nav.settings": "Settings",
+  "nav.support": "Support",
+  "nav.reportingLines": "Reporting Lines",
+  "nav.systemHealth": "System Health",
+  "nav.systemAdmin": "System Admin",
+  "nav.menu": "Menu",
+  "nav.search": "Search...",
+  "app.portal": "Institution Portal",
+  "app.tagline": "Transforming Education Through Technology",
+  "app.poweredBy": "Powered by",
+  "nav.contactPublisher": "Contact Publisher",
 } as const;
 
 export type TranslationKey = keyof typeof en;

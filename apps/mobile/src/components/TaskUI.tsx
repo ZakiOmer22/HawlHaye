@@ -2,23 +2,33 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Modal as RNModal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
+import { assignableUsers, createTask, type AssignableUser } from "../api/tasks";
 import { Api } from "../api/endpoints";
 import { ApiError } from "../api/client";
 import {
   PRIORITIES,
-  ROLE_LABELS,
   STATUSES,
   type Category,
   type Office,
   type Priority,
+  type Role,
   type Task,
   type TaskStatus,
-  type UserLite,
 } from "../api/types";
 import { usePrefs } from "../prefs";
 import { alpha, priorityStyle, statusStyle } from "../theme";
 import type { TranslationKey } from "../i18n";
 import { Avatar, Modal, Pill, Spinner, Txt } from "./ui";
+
+/** Same short labels the web's assign / delegate pickers use. */
+export const ROLE_LABEL: Record<Role, string> = {
+  DEAN: "Dean",
+  DEPUTY: "Deputy",
+  FACULTY_COORDINATOR: "Faculty Coordinator",
+  LABS_COORDINATOR: "Labs Coordinator",
+  ADMINISTRATOR: "Administrator",
+  LAB_TECHNICIAN: "Lab Technician",
+};
 
 export const STATUS_KEY: Record<TaskStatus, TranslationKey> = {
   UNASSIGNED: "status.unassigned",
@@ -576,27 +586,37 @@ export function CreateTaskModal({
   const [officeId, setOfficeId] = useState("");
   const [priority, setPriority] = useState<Priority>("MEDIUM");
   const [dueDate, setDueDate] = useState("");
+  const [ownerId, setOwnerId] = useState("");
+  const [assignable, setAssignable] = useState<AssignableUser[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!categoryId && categories[0]) setCategoryId(categories[0].id);
     if (!officeId && offices[0]) setOfficeId(offices[0].id);
   }, [categories, offices, categoryId, officeId]);
+  useEffect(() => {
+    if (!visible) return;
+    assignableUsers()
+      .then(setAssignable)
+      .catch(() => setAssignable([]));
+  }, [visible]);
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      await Api.createTask({
+      await createTask({
         title,
         description: description || undefined,
         categoryId,
         officeId,
         priority,
         dueDate: dueDate ? new Date(dueDate).toISOString() : undefined,
+        ownerId: ownerId || undefined,
       });
       setTitle("");
       setDescription("");
       setDueDate("");
+      setOwnerId("");
       onSuccess();
       onClose();
     } catch (e) {
@@ -647,6 +667,22 @@ export function CreateTaskModal({
             options={offices.map((o) => ({ value: o.id, label: o.name }))}
           />
         </View>
+        {assignable.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            <UserCombobox
+              label="Assign to (Officer)"
+              users={assignable}
+              value={ownerId}
+              onChange={setOwnerId}
+              placeholder="Search and assign..."
+              clearLabel="Leave unassigned for now"
+            />
+            <Txt size={11} muted>
+              Picking an officer assigns the task immediately and notifies them. A due date is then
+              required.
+            </Txt>
+          </View>
+        ) : null}
         <View style={{ flexDirection: "row", gap: 16 }}>
           <SelectField
             label="Priority"
@@ -654,13 +690,17 @@ export function CreateTaskModal({
             onChange={setPriority}
             options={PRIORITIES.map((p) => ({ value: p, label: p }))}
           />
-          <DateField label="Due Date" value={dueDate} onChange={setDueDate} />
+          <DateField
+            label={ownerId ? "Due Date *" : "Due Date"}
+            value={dueDate}
+            onChange={setDueDate}
+          />
         </View>
         <ModalButtons
           cancelLabel={t("common.cancel")}
-          submitLabel="Create Task"
+          submitLabel={busy ? "Creating..." : "Create Task"}
           busy={busy}
-          disabled={title.trim().length < 1 || !categoryId || !officeId}
+          disabled={title.trim().length < 1 || !categoryId || !officeId || (!!ownerId && !dueDate)}
           onCancel={onClose}
           onSubmit={submit}
         />
@@ -674,11 +714,18 @@ export function UserCombobox({
   value,
   onChange,
   label,
+  placeholder,
+  clearLabel,
+  excludeId,
 }: {
-  users: UserLite[];
+  users: AssignableUser[];
   value: string;
   onChange: (id: string) => void;
   label: string;
+  placeholder?: string;
+  /** Adds a first row that clears the selection (web create-task form). */
+  clearLabel?: string;
+  excludeId?: string;
 }) {
   const { palette: c } = usePrefs();
   const [open, setOpen] = useState(false);
@@ -688,10 +735,11 @@ export function UserCombobox({
     () =>
       users.filter(
         (u) =>
-          u.fullName.toLowerCase().includes(q.toLowerCase()) ||
-          ROLE_LABELS[u.role]?.toLowerCase().includes(q.toLowerCase()),
+          u.id !== excludeId &&
+          (u.fullName.toLowerCase().includes(q.toLowerCase()) ||
+            ROLE_LABEL[u.role]?.toLowerCase().includes(q.toLowerCase())),
       ),
-    [users, q],
+    [users, q, excludeId],
   );
   return (
     <View>
@@ -711,7 +759,9 @@ export function UserCombobox({
         }}
       >
         <Txt size={14} color={sel ? c.primary : c.faint} numberOfLines={1} style={{ flex: 1 }}>
-          {sel ? `${sel.fullName} · ${ROLE_LABELS[sel.role]}` : "Select a user…"}
+          {sel
+            ? `${sel.fullName} (${ROLE_LABEL[sel.role] ?? sel.role})`
+            : (placeholder ?? "Select a user...")}
         </Txt>
         <Ionicons name={open ? "chevron-up" : "chevron-down"} size={14} color={c.muted} />
       </Pressable>
@@ -740,7 +790,7 @@ export function UserCombobox({
             <TextInput
               value={q}
               onChangeText={setQ}
-              placeholder="Search by name or role…"
+              placeholder="Search by name or role..."
               placeholderTextColor={c.faint}
               style={{ flex: 1, color: c.primary, paddingVertical: 10, fontSize: 14 }}
             />
@@ -750,10 +800,24 @@ export function UserCombobox({
             nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
           >
+            {clearLabel ? (
+              <Pressable
+                onPress={() => {
+                  onChange("");
+                  setOpen(false);
+                  setQ("");
+                }}
+                style={{ paddingHorizontal: 16, paddingVertical: 12 }}
+              >
+                <Txt size={14} color={c.secondary}>
+                  {clearLabel}
+                </Txt>
+              </Pressable>
+            ) : null}
             {list.length === 0 ? (
               <View style={{ padding: 16 }}>
                 <Txt size={12} muted align="center">
-                  No users found
+                  {`No users found matching "${q}"`}
                 </Txt>
               </View>
             ) : (
@@ -779,7 +843,7 @@ export function UserCombobox({
                       {u.fullName}
                     </Txt>
                     <Txt size={11} muted>
-                      {ROLE_LABELS[u.role]}
+                      {ROLE_LABEL[u.role] ?? u.role}
                     </Txt>
                   </View>
                   {u.id === value ? <Ionicons name="checkmark" size={16} color={c.accent} /> : null}
@@ -805,7 +869,7 @@ export function AssignTaskModal({
   task: Task | null;
 }) {
   const { t } = usePrefs();
-  const [users, setUsers] = useState<UserLite[]>([]);
+  const [users, setUsers] = useState<AssignableUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -816,7 +880,7 @@ export function AssignTaskModal({
     if (!visible) return;
     setLoading(true);
     setError(null);
-    Api.users()
+    assignableUsers()
       .then(setUsers)
       .catch(() => setError("Failed to load users"))
       .finally(() => setLoading(false));
@@ -839,7 +903,7 @@ export function AssignTaskModal({
     } catch (e) {
       if (e instanceof ApiError && e.code === "forbidden")
         setError(
-          "You do not have permission to assign tasks. Only Deans and Deputies can do this.",
+          "You do not have permission to assign this task. You can only assign work to people in your own reporting line.",
         );
       else setError(e instanceof ApiError ? e.message : "Failed to assign task");
     } finally {
@@ -872,13 +936,17 @@ export function AssignTaskModal({
               label="Priority"
               value={priority}
               onChange={setPriority}
-              options={PRIORITIES.map((p) => ({ value: p, label: p }))}
+              options={PRIORITIES.map((p) => ({
+                value: p,
+                label: p.charAt(0) + p.slice(1).toLowerCase(),
+              }))}
             />
           </View>
           <ModalButtons
             cancelLabel={t("common.cancel")}
             submitLabel="Assign Task"
             busy={busy}
+            disabled={!ownerId || !dueDate}
             onCancel={onClose}
             onSubmit={submit}
           />

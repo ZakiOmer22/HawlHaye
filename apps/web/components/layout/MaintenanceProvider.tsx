@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { MaintenanceScreen } from "./MaintenanceScreen";
+import { api } from "@/lib/api";
 
 interface Branding {
   logoUrl?: string | null;
@@ -15,7 +16,9 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
 
   const checkStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/categories");
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/v1/categories`,
+      );
       if (res.status !== 503) {
         setIsMaintenance(false);
       }
@@ -24,7 +27,9 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
     }
 
     try {
-      const meRes = await fetch("/api/v1/auth/me");
+      const meRes = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/v1/auth/me`,
+      );
       if (meRes.ok) {
         const json = await meRes.json();
         if (json?.data?.branding) setBranding(json.data.branding);
@@ -33,6 +38,16 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
       /* ignore */
     }
   }, []);
+
+  // THIS IS THE LOGOUT LOGIC
+  const handleLogout = async () => {
+    try {
+      await api("/auth/logout", { method: "POST" });
+    } catch {
+      /* ignore */
+    }
+    window.location.href = "/login"; // Force full reload to clear maintenance state
+  };
 
   useEffect(() => {
     const handleMaintenance = () => {
@@ -54,7 +69,8 @@ export function MaintenanceProvider({ children }: { children: React.ReactNode })
   }, [isMaintenance, checkStatus]);
 
   if (isMaintenance) {
-    return <MaintenanceScreen branding={branding} onRetry={checkStatus} />;
+    // PASSING onLogout HERE SO THE BUTTON SHOWS
+    return <MaintenanceScreen branding={branding} onRetry={checkStatus} onLogout={handleLogout} />;
   }
 
   return <>{children}</>;

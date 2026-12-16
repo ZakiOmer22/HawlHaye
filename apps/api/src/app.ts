@@ -8,6 +8,7 @@ import swaggerUi from "swagger-ui-express";
 import path from "node:path";
 import { type Env } from "./config/env";
 import { logger } from "./lib/logger";
+import { isTenantOrigin } from "./lib/org-url";
 import { registerModules } from "./modules";
 import { errorHandler, notFound } from "./middleware/errors";
 import { csrfProtection } from "./middleware/csrf";
@@ -60,7 +61,7 @@ export function createApp(env: Env): Express {
     cors({
       origin: (origin, cb) => {
         if (!origin) return cb(null, true);
-        if (allowedOrigins.includes(origin)) return cb(null, true);
+        if (allowedOrigins.includes(origin) || isTenantOrigin(origin)) return cb(null, true);
         cb(new Error("Not allowed by CORS"));
       },
       credentials: true,
@@ -103,6 +104,8 @@ export function createApp(env: Env): Express {
     }),
   );
 
+  // Stripe signs the exact raw bytes: this route must see the body before express.json parses it.
+  app.use("/api/v1/webhooks/stripe", express.raw({ type: "*/*", limit: "256kb" }));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
   app.use(csrfProtection);
