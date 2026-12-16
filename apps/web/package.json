@@ -20,7 +20,7 @@
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
     "autoprefixer": "^10.6.2",
-    "isomorphic-dompurify": "^3.19.0",
+    "isomorphic-dompurify": "^4.10.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.61.0",
