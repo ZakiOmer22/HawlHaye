@@ -13,20 +13,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    env:
+      NPM_CONFIG_LEGACY_PEER_DEPS: "true"
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.2.2 # TODO pin SHA (v4.2.2)
+        uses: actions/checkout@v4.2.2
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4.4.0 # TODO pin SHA (v4.4.0)
+        uses: actions/setup-node@v4.4.0
         with:
           node-version: 22
           cache: npm
 
+      # Same reason as ci.yml: the lockfile was generated with npm 11.
+      - name: Use npm 11 (matches committed lockfile)
+        run: |
+          npm install -g npm@11.18.0
+          npm --version
+
       - name: Install production dependencies
         run: npm ci --omit=dev
 
-      # Report vulnerabilities without failing the scheduled scan.
       - name: Dependency audit (production - high and above)
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
@@ -35,7 +43,7 @@ jobs:
         run: npx --yes @cyclonedx/cyclonedx-npm@latest --omit dev --ignore-npm-errors --output-format JSON --output-file sbom.json
 
       - name: Upload SBOM
-        uses: actions/upload-artifact@v4.6.2 # TODO pin SHA (v4.6.2)
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: sbom-weekly-${{ github.run_id }}
           path: ./sbom.json
@@ -47,9 +55,8 @@ jobs:
       - name: Build Web image
         run: docker build -f infra/Dockerfile.web -t hawl-web:weekly .
 
-      # Fails on fixable HIGH/CRITICAL findings.
       - name: Trivy (API image)
-        uses: aquasecurity/trivy-action@v0.36.0 # TODO pin SHA (v0.36.0)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: hawl-api:weekly
           format: table
@@ -58,7 +65,7 @@ jobs:
           severity: CRITICAL,HIGH
 
       - name: Trivy (Web image)
-        uses: aquasecurity/trivy-action@v0.36.0 # TODO pin SHA (v0.36.0)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: hawl-web:weekly
           format: table

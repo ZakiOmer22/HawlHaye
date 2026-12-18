@@ -1348,4 +1348,8 @@ export const so: Record<TranslationKey, string> = {
   "app.tagline": "Beddelidda Waxbarashada Tignoolajiyada",
   "app.poweredBy": "Waxaa hagaya",
   "nav.contactPublisher": "La xidhiidh Daabacaha",
+  "org.switch.label": "Waxaad ka shaqaynaysaa",
+  "org.switch.home": "Ururkayga",
+  "org.switch.error": "Lama beddeli karo ururka",
+  "org.switch.need2fa": "Daar xaqiijinta laba-talaabo ama furaha sirta si aad u beddesho ururka.",
 };

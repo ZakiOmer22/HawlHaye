@@ -587,6 +587,8 @@ model Session {
   ip               String?
   userAgent        String?
   impersonatedById String?
+  /// Parent-org administrators only: child org they are currently working inside (validated on every request).
+  activeOrgId      String?
 
   @@index([userId])
   @@index([expiresAt])

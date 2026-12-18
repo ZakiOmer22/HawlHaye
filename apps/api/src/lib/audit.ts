@@ -75,9 +75,16 @@ export async function writeAudit(input: AuditInput) {
 
   // While an administrator impersonates someone, record the real actor in the entry itself.
   const impersonatedBy = req?.user?.impersonatedById;
+  // Likewise while a parent-org administrator is switched into a sub-organisation.
+  const switchedFrom =
+    req?.user && req.user.homeOrgId !== req.user.orgId ? req.user.homeOrgId : undefined;
   const meta = (
-    impersonatedBy
-      ? { ...((rawMeta as Record<string, unknown> | undefined) ?? {}), impersonatedBy }
+    impersonatedBy || switchedFrom
+      ? {
+          ...((rawMeta as Record<string, unknown> | undefined) ?? {}),
+          ...(impersonatedBy ? { impersonatedBy } : {}),
+          ...(switchedFrom ? { switchedFromOrg: switchedFrom } : {}),
+        }
       : rawMeta
   ) as Prisma.InputJsonValue | undefined;
 

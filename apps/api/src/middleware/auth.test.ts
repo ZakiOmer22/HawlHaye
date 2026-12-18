@@ -62,6 +62,7 @@ describe("requireAuth", () => {
       role: "DEAN",
       officeId: "o1",
       orgId: "org1",
+      homeOrgId: "org1",
       isProvider: false,
       impersonatedById: null,
     });

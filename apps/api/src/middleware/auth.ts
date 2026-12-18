@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { prisma } from "../lib/prisma";
+import { prisma, prismaUnscoped } from "../lib/prisma";
 import { hashToken } from "../lib/tokens";
 import { SESSION_COOKIE } from "../lib/cookies";
 import { env } from "../config/env";
@@ -29,6 +29,7 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
       expiresAt: true,
       lastSeenAt: true,
       impersonatedById: true,
+      activeOrgId: true,
       user: {
         select: {
           id: true,
@@ -59,7 +60,20 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
   }
   const isProvider =
     session.user.orgId === PROVIDER_ORG_ID && session.user.role === "ADMINISTRATOR";
-  const org = session.user.organization;
+  let org = session.user.organization;
+
+  // Parent-org switcher: active org lives on the session row, re-validated every request.
+  let effectiveOrgId = session.user.orgId;
+  if (session.activeOrgId && !isProvider && session.user.role === "ADMINISTRATOR" && !session.impersonatedById) {
+    const child = await prismaUnscoped.organization.findFirst({
+      where: { id: session.activeOrgId, parentId: session.user.orgId },
+      select: { id: true, status: true, paidUntil: true, parent: { select: { id: true, status: true, paidUntil: true } } },
+    });
+    if (child) {
+      effectiveOrgId = child.id;
+      org = child;
+    }
+  }
   if (!isProvider) {
     const reason = orgBlockReason(org) ?? (org.parent ? orgBlockReason(org.parent) : null);
     if (reason) throw new HttpError(403, blockMessage(reason), "org_suspended");
@@ -87,22 +101,31 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
     email: session.user.email,
     role: session.user.role,
     officeId: session.user.officeId,
-    orgId: session.user.orgId,
+    orgId: effectiveOrgId,
+    homeOrgId: session.user.orgId,
     isProvider,
     impersonatedById: session.impersonatedById ?? null,
   };
 
   if (session.user.mustChangePassword) {
-    const path = req.originalUrl.split("?")[0];
+    const p = req.originalUrl.split("?")[0];
     const allowed =
-      PASSWORD_ROTATION_ALLOWED.includes(path) || path.startsWith("/api/v1/auth/sessions");
+      PASSWORD_ROTATION_ALLOWED.includes(p) || p.startsWith("/api/v1/auth/sessions");
     if (!allowed) {
       throw new HttpError(403, "Password change required", "password_change_required");
     }
   }
 
   // Everything downstream (route handlers, services, audit, notifications) is scoped to this org.
-  tenantStore.run({ orgId: session.user.orgId }, () => next());
+  // Identity routes (the user's own profile, sessions, passkeys, notifications) always run in the home org,
+  // because the user row lives there.
+  const path = req.originalUrl.split("?")[0];
+  const homeScoped =
+    path.startsWith("/api/v1/auth") ||
+    path.startsWith("/api/v1/notifications") ||
+    path.startsWith("/api/v1/org/switch");
+  if (homeScoped) req.user.orgId = session.user.orgId;
+  tenantStore.run({ orgId: req.user.orgId }, () => next());
 });
 
 /** Sensitive actions (credentials, 2FA, approvals) are never allowed from an impersonated session. */

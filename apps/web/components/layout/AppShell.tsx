@@ -7,6 +7,7 @@ import type { User } from "@/lib/types";
 import { PoweredBy } from "./PoweredBy";
 import { Logo } from "../ui/Logo";
 import { safeImageUrl } from "@/lib/safe-url";
+import { OrgSwitcher } from "./OrgSwitcher";
 import { PreferencesProvider, usePreferences } from "@/lib/preferences";
 import { RealtimeProvider } from "@/lib/realtime";
 import { LANGUAGES, roleLabel as roleLabelFor, type TranslationKey } from "@/lib/i18n";
@@ -209,7 +210,6 @@ function ShellInner({
   const branding = user.branding || {};
   const primaryColor = branding.primaryColor || DEFAULT_PRIMARY;
 
-  // FIXED: Prioritize the organization name over the hardcoded fallback
   const uniName = user.organization?.name || branding.universityName || DEFAULT_UNI_NAME;
 
   const logoUrl = resolveLogoUrl(branding.logoUrl);
@@ -277,6 +277,11 @@ function ShellInner({
   const sysNav = SYSADMIN_DIRECT_NAV.filter((i) => !i.providerOnly || user.isProvider);
   const isSysAdmin = user.role === "ADMINISTRATOR";
   const isAdminRole = ["DEAN", "DEPUTY", "ADMINISTRATOR"].includes(user.role);
+
+  const mobileManagementLinks = isSysAdmin
+    ? allowedManagementNav.filter((item) => !sysNav.some((s) => s.href === item.href))
+    : adminDropdownLinks;
+
   const mobileDock: NavItem[] = isSysAdmin
     ? [
         { href: "/reports", labelKey: "nav.reports", icon: BarChart3, roles: ["ALL"] },
@@ -459,37 +464,34 @@ function ShellInner({
 
       <div
         data-force-dark
-        className="bg-gradient-to-r from-[#0A101F] via-[#0F172A] to-[#0A101F] border-b border-[#1E293B] px-4 py-3 sm:px-6 flex items-center justify-between gap-4 z-[101] relative shadow-md"
+        className="bg-gradient-to-r from-[#0A101F] via-[#0F172A] to-[#0A101F] border-b border-[#1E293B] px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-x-3 sm:gap-x-4 gap-y-2 z-[101] relative shadow-md"
       >
-        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1 sm:flex-initial">
           <div className="relative group flex-shrink-0">
             <div
               className="absolute inset-0 blur-md opacity-0 group-hover:opacity-40 transition-opacity rounded-full"
               style={{ backgroundColor: primaryColor }}
             />
-            <img
-              key={logoUrl}
-              src={logoUrl}
-              alt={uniName}
-              className="relative h-8 sm:h-10 w-auto object-contain transition-transform duration-300 group-hover:scale-105"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.src.endsWith(DEFAULT_LOGO)) {
-                  img.style.display = "none";
-                  img.parentElement?.nextElementSibling?.classList.remove("hidden");
-                } else {
-                  img.src = DEFAULT_LOGO;
-                }
-              }}
-            />
+            {logoUrl ? (
+              <img
+                key={logoUrl}
+                src={logoUrl}
+                alt={uniName}
+                className="relative h-7 sm:h-10 w-auto object-contain transition-transform duration-300 group-hover:scale-105"
+              />
+            ) : (
+              <div className="relative h-7 w-7 sm:h-10 sm:w-10 flex items-center justify-center rounded-lg bg-[#1E293B] border border-[#334155] group-hover:border-[#e8bc69]/50 transition">
+                <Building2 size={18} className="text-[var(--accent)]" />
+              </div>
+            )}
           </div>
-          <div className="hidden text-[var(--accent)] font-black text-xl tracking-wider">UOH</div>
-          <div className="flex flex-col border-l border-[#334155] pl-3 sm:pl-4 min-w-0">
-            <span className="text-sm sm:text-base font-black text-white tracking-wide truncate drop-shadow-sm">
+
+          <div className="flex flex-col border-l border-[#334155] pl-2.5 sm:pl-4 min-w-0">
+            <span className="text-xs sm:text-base font-black text-white tracking-wide truncate drop-shadow-sm">
               {uniName}
             </span>
-            <span className="text-[9px] sm:text-[10px] uppercase font-bold tracking-[0.2em] text-[var(--accent)] mt-0.5">
-              {t("app.portal")}
+            <span className="text-[8px] sm:text-[10px] uppercase font-bold tracking-[0.18em] sm:tracking-[0.2em] text-[var(--accent)] mt-0.5 truncate">
+              Institution Portal
             </span>
           </div>
         </div>
@@ -497,10 +499,10 @@ function ShellInner({
         {isSysAdmin && (
           <button
             onClick={() => setIsContactOpen(true)}
-            className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-[var(--accent)] to-[#f1cf8b] px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-[#0F172A] shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)] hover:shadow-[0_0_20px_rgba(var(--accent-rgb),0.5)] transition-all hover:-translate-y-0.5 flex-shrink-0"
+            className="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2 rounded-lg bg-gradient-to-r from-[var(--accent)] to-[#f1cf8b] px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-[#0F172A] shadow-[0_0_15px_rgba(var(--accent-rgb),0.3)] hover:shadow-[0_0_20px_rgba(var(--accent-rgb),0.5)] transition-all hover:-translate-y-0.5 flex-shrink-0"
           >
             <Mail size={14} className="sm:w-4 sm:h-4" />
-            <span className="hidden sm:inline">{t("nav.contactPublisher")}</span>
+            <span className="hidden sm:inline">Contact Publisher</span>
             <span className="sm:hidden">Publisher</span>
           </button>
         )}
@@ -689,6 +691,11 @@ function ShellInner({
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {isSysAdmin && !user.isProvider && (
+              <div className="hidden md:block">
+                <OrgSwitcher enabled={true} />
+              </div>
+            )}
             <button
               onClick={() => setSearchOpen(true)}
               className="hidden sm:flex items-center gap-2 rounded-lg border border-[#334155] bg-[#1E293B] px-3 py-1.5 text-xs font-medium text-[#94A3B8] hover:text-white hover:border-[#475569] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
@@ -1013,6 +1020,12 @@ function ShellInner({
               <Search size={20} /> {t("nav.search")}
             </button>
 
+            {isSysAdmin && !user.isProvider && (
+              <div className="mb-4">
+                <OrgSwitcher enabled={true} variant="drawer" />
+              </div>
+            )}
+
             <nav className="flex-1 flex flex-col gap-1">
               {allowedAcademicNav.map((item) => {
                 const Icon = item.icon;
@@ -1051,12 +1064,12 @@ function ShellInner({
                 </div>
               )}
 
-              {isAdminRole && adminDropdownLinks.length > 0 && (
+              {isAdminRole && mobileManagementLinks.length > 0 && (
                 <div className="mt-4 pt-4 border-t border-[#334155]">
                   <p className="px-4 text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-2 flex items-center gap-2">
                     <Settings2 size={12} /> {t("nav.management")}
                   </p>
-                  {adminDropdownLinks.map((link) => {
+                  {mobileManagementLinks.map((link) => {
                     const Icon = link.icon;
                     const active = isActive(link.href);
                     return (

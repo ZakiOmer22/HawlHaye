@@ -1295,4 +1295,8 @@ export const ar: Record<TranslationKey, string> = {
   "app.tagline": "تحويل التعليم عبر التكنولوجيا",
   "app.poweredBy": "بدعم من",
   "nav.contactPublisher": "تواصل مع الناشر",
+  "org.switch.label": "تعمل داخل",
+  "org.switch.home": "مؤسستي",
+  "org.switch.error": "تعذّر تبديل المؤسسة",
+  "org.switch.need2fa": "فعّل المصادقة الثنائية أو مفتاح المرور لتبديل المؤسسات.",
 };

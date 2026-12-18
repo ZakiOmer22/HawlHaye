@@ -18,7 +18,7 @@ import { Onboarding } from "./Onboarding";
 
 // Fix: Standard import for the logo to avoid require() errors
 import logoImg from "../../assets/logo.png";
-import uohLogoImg from "../../assets/uoh.png";
+import uohLogoImg from "../../assets/logo.png";
 
 type Nav = NativeStackNavigationProp<MainStackParams>;
 type Icon = keyof typeof Ionicons.glyphMap;

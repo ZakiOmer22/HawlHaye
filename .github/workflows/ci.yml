@@ -35,29 +35,35 @@ jobs:
       CSRF_SECRET: "test-csrf-test-csrf-test-csrf-test-0000"
       AUDIT_CHAIN_SECRET: "test-audit-test-audit-test-audit-0000"
       NODE_ENV: test
+      NPM_CONFIG_LEGACY_PEER_DEPS: "true"
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.2.2 # TODO pin SHA (v4.2.2)
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@v4.2.2
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4.4.0 # TODO pin SHA (v4.4.0)
+        uses: actions/setup-node@v4.4.0
         with:
           node-version: 22
           cache: npm
 
+      # The committed package-lock.json was generated with npm 11.
+      # npm 10 (bundled with Node 22) mis-validates `overrides` in `npm ci`
+      # and fails with "Missing: @types/express-serve-static-core@5.1.5".
+      - name: Use npm 11 (matches committed lockfile)
+        run: |
+          npm install -g npm@11.18.0
+          npm --version
+
       - name: Secret scan (Gitleaks)
-        uses: gitleaks/gitleaks-action@v2.3.9 # TODO pin SHA (v2.3.9)
+        uses: gitleaks/gitleaks-action@v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
         run: npm ci
 
-      # Prisma lives in the apps/api workspace and reads apps/api/prisma.config.ts,
-      # so every prisma command must run from that directory.
+      # Prisma lives in apps/api and reads apps/api/prisma.config.ts.
       - name: Generate Prisma Client
         working-directory: apps/api
         run: npx prisma generate
@@ -66,7 +72,6 @@ jobs:
         working-directory: apps/api
         run: npx prisma db push
 
-      # Build the shared workspace before running API scripts.
       - name: Build shared workspace
         run: npm run build -w @hawl/shared
 
@@ -95,7 +100,7 @@ jobs:
         run: npx --yes @cyclonedx/cyclonedx-npm@latest --omit dev --ignore-npm-errors --output-format JSON --output-file sbom.json
 
       - name: Upload SBOM
-        uses: actions/upload-artifact@v4.6.2 # TODO pin SHA (v4.6.2)
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: sbom-${{ github.sha }}
           path: ./sbom.json

@@ -1321,6 +1321,10 @@ export const en = {
   "app.tagline": "Transforming Education Through Technology",
   "app.poweredBy": "Powered by",
   "nav.contactPublisher": "Contact Publisher",
+  "org.switch.label": "Working in",
+  "org.switch.home": "My organisation",
+  "org.switch.error": "Could not switch organisation",
+  "org.switch.need2fa": "Turn on two-factor authentication or a passkey to switch organisations.",
 } as const;
 
 export type TranslationKey = keyof typeof en;
