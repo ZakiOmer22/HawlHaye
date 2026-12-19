@@ -14,19 +14,33 @@ const ids: string[] = [];
 
 async function login(email: string) {
   const r = await request(app).post("/api/v1/auth/login").send({ email, password: PW });
-  if (!r.headers["set-cookie"]) throw new Error("login failed " + r.status + JSON.stringify(r.body));
+  if (!r.headers["set-cookie"])
+    throw new Error("login failed " + r.status + JSON.stringify(r.body));
   return (r.headers["set-cookie"]?.[0] as string | undefined)?.split(";")[0] as string;
 }
 const get = (c: string, p: string) => request(app).get(`/api/v1${p}`).set("Cookie", c);
-const post = (c: string, p: string, b: object) => request(app).post(`/api/v1${p}`).set("Cookie", c).send(b);
+const post = (c: string, p: string, b: object) =>
+  request(app).post(`/api/v1${p}`).set("Cookie", c).send(b);
 
 describe.skipIf(!process.env.TENANCY_TEST)("parent-org switcher", () => {
-  let parent = "", kid1 = "", kid2 = "", other = "";
-  let P = "", K1 = "", O = "";
+  let parent = "",
+    kid1 = "",
+    kid2 = "",
+    other = "";
+  let P = "",
+    K1 = "",
+    O = "";
 
   beforeAll(async () => {
     const mk = async (n: string, parentId?: string) => {
-      const r = await provisionOrg({ name: `SW ${n} ${tag}`, adminName: n, adminEmail: em(n), adminPassword: PW, plan: "BUSINESS", parentId });
+      const r = await provisionOrg({
+        name: `SW ${n} ${tag}`,
+        adminName: n,
+        adminEmail: em(n),
+        adminPassword: PW,
+        plan: "BUSINESS",
+        parentId,
+      });
       ids.push(r.orgId);
       return r.orgId;
     };
@@ -34,17 +48,26 @@ describe.skipIf(!process.env.TENANCY_TEST)("parent-org switcher", () => {
     kid1 = await mk("kid1", parent);
     kid2 = await mk("kid2", parent);
     other = await mk("other");
-    await prismaUnscoped.office.create({ data: { orgId: kid1, name: "Kid1 Registry", type: "ADMINISTRATION" } });
-    await prismaUnscoped.office.create({ data: { orgId: kid2, name: "Kid2 Registry", type: "ADMINISTRATION" } });
+    await prismaUnscoped.office.create({
+      data: { orgId: kid1, name: "Kid1 Registry", type: "ADMINISTRATION" },
+    });
+    await prismaUnscoped.office.create({
+      data: { orgId: kid2, name: "Kid2 Registry", type: "ADMINISTRATION" },
+    });
     [P, K1, O] = [await login(em("parent")), await login(em("kid1")), await login(em("other"))];
-    await prismaUnscoped.user.updateMany({ where: { email: { in: [em("parent"), em("other")] } }, data: { twoFactorEnabled: true } });
+    await prismaUnscoped.user.updateMany({
+      where: { email: { in: [em("parent"), em("other")] } },
+      data: { twoFactorEnabled: true },
+    });
   });
 
   afterAll(async () => {
     try {
       await prismaUnscoped.session.deleteMany({ where: { user: { orgId: { in: ids } } } });
       await prismaUnscoped.office.deleteMany({ where: { orgId: { in: ids } } });
-    } catch { /* harmless */ }
+    } catch {
+      /* harmless */
+    }
   });
 
   it("lists only direct children", async () => {
@@ -55,9 +78,15 @@ describe.skipIf(!process.env.TENANCY_TEST)("parent-org switcher", () => {
   });
 
   it("switching needs 2FA", async () => {
-    await prismaUnscoped.user.updateMany({ where: { email: em("parent") }, data: { twoFactorEnabled: false } });
+    await prismaUnscoped.user.updateMany({
+      where: { email: em("parent") },
+      data: { twoFactorEnabled: false },
+    });
     expect((await post(P, "/org/switch", { orgId: kid1 })).status).toBe(403);
-    await prismaUnscoped.user.updateMany({ where: { email: em("parent") }, data: { twoFactorEnabled: true } });
+    await prismaUnscoped.user.updateMany({
+      where: { email: em("parent") },
+      data: { twoFactorEnabled: true },
+    });
   });
 
   it("parent switches into a child, sees only that child's data, and can switch out", async () => {
@@ -75,7 +104,12 @@ describe.skipIf(!process.env.TENANCY_TEST)("parent-org switcher", () => {
   });
 
   it("every switch is audited", async () => {
-    const n = await prismaUnscoped.auditLog.count({ where: { action: { in: ["org.switch_in", "org.switch_out"] }, orgId: { in: [parent, kid1, kid2] } } });
+    const n = await prismaUnscoped.auditLog.count({
+      where: {
+        action: { in: ["org.switch_in", "org.switch_out"] },
+        orgId: { in: [parent, kid1, kid2] },
+      },
+    });
     expect(n).toBeGreaterThanOrEqual(4);
   });
 
@@ -92,9 +126,15 @@ describe.skipIf(!process.env.TENANCY_TEST)("parent-org switcher", () => {
   });
 
   it("a forged active org on the session is ignored", async () => {
-    await prismaUnscoped.session.updateMany({ where: { user: { email: em("other") } }, data: { activeOrgId: kid1 } });
+    await prismaUnscoped.session.updateMany({
+      where: { user: { email: em("other") } },
+      data: { activeOrgId: kid1 },
+    });
     expect((await get(O, "/org")).body.organization.id).toBe(other);
-    await prismaUnscoped.session.updateMany({ where: { user: { email: em("kid1") } }, data: { activeOrgId: parent } });
+    await prismaUnscoped.session.updateMany({
+      where: { user: { email: em("kid1") } },
+      data: { activeOrgId: parent },
+    });
     expect((await get(K1, "/org")).body.organization.id).toBe(kid1);
   });
 
@@ -103,7 +143,10 @@ describe.skipIf(!process.env.TENANCY_TEST)("parent-org switcher", () => {
     expect(r.status).toBe(200);
     expect(r.body.organizations.length).toBe(2);
     expect((await get(K1, "/org/rollup")).body.organizations).toEqual([]);
-    await prismaUnscoped.organization.update({ where: { id: kid2 }, data: { status: "SUSPENDED" } });
+    await prismaUnscoped.organization.update({
+      where: { id: kid2 },
+      data: { status: "SUSPENDED" },
+    });
     expect((await post(P, "/org/switch", { orgId: kid2 })).status).toBe(403);
   });
 });

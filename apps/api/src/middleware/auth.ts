@@ -64,10 +64,20 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
 
   // Parent-org switcher: active org lives on the session row, re-validated every request.
   let effectiveOrgId = session.user.orgId;
-  if (session.activeOrgId && !isProvider && session.user.role === "ADMINISTRATOR" && !session.impersonatedById) {
+  if (
+    session.activeOrgId &&
+    !isProvider &&
+    session.user.role === "ADMINISTRATOR" &&
+    !session.impersonatedById
+  ) {
     const child = await prismaUnscoped.organization.findFirst({
       where: { id: session.activeOrgId, parentId: session.user.orgId },
-      select: { id: true, status: true, paidUntil: true, parent: { select: { id: true, status: true, paidUntil: true } } },
+      select: {
+        id: true,
+        status: true,
+        paidUntil: true,
+        parent: { select: { id: true, status: true, paidUntil: true } },
+      },
     });
     if (child) {
       effectiveOrgId = child.id;
@@ -109,8 +119,7 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
 
   if (session.user.mustChangePassword) {
     const p = req.originalUrl.split("?")[0];
-    const allowed =
-      PASSWORD_ROTATION_ALLOWED.includes(p) || p.startsWith("/api/v1/auth/sessions");
+    const allowed = PASSWORD_ROTATION_ALLOWED.includes(p) || p.startsWith("/api/v1/auth/sessions");
     if (!allowed) {
       throw new HttpError(403, "Password change required", "password_change_required");
     }
