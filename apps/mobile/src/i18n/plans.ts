@@ -24,7 +24,8 @@ const en = {
   tag_STARTER: "One department or a small team",
   tag_BUSINESS: "A full faculty or company, with sub-organisations",
   tag_ENTERPRISE: "A whole university or group, no limits",
-  upgradeHint: "To upgrade, pick a plan in Billing below. The new limits apply straight after payment.",
+  upgradeHint:
+    "To upgrade, pick a plan in Billing below. The new limits apply straight after payment.",
   upgradeAdmin: "Only an administrator can change the plan.",
   needMore: "Need more storage without changing plan? Ask us to add storage to your account.",
   subOrgsTitle: "Sub-organisations",
@@ -53,7 +54,8 @@ const so: Record<K, string> = {
   unlimited: "Aan xad lahayn",
   nearLimit: "{what} waa ku dhowaad buuxaa ({pct}%). Kor u qaad ka hor inta aysan shaqada joojin.",
   atLimit: "{what} waa buuxaa. Wax cusub oo noocan ah waa la xannibay ilaa aad kor u qaado.",
-  storageFull: "Kaydku waa buuxaa. Soo gelinta faylasha waa la xannibay ilaa aad kor u qaado ama kayd ku dartid.",
+  storageFull:
+    "Kaydku waa buuxaa. Soo gelinta faylasha waa la xannibay ilaa aad kor u qaado ama kayd ku dartid.",
   compare: "Barbar dhig qorshayaasha",
   perMonth: "/bishii",
   free: "Bilaash",
@@ -61,9 +63,11 @@ const so: Record<K, string> = {
   tag_STARTER: "Waax ama koox yar",
   tag_BUSINESS: "Kulliyad buuxda ama shirkad, leh hay'ado hoose",
   tag_ENTERPRISE: "Jaamacad ama koox dhan, xad la'aan",
-  upgradeHint: "Si aad kor ugu qaado, dooro qorshe 'Lacag bixinta' ku hoose. Xadka cusub wuxuu bilaabmaa isla marka la bixiyo.",
+  upgradeHint:
+    "Si aad kor ugu qaado, dooro qorshe 'Lacag bixinta' ku hoose. Xadka cusub wuxuu bilaabmaa isla marka la bixiyo.",
   upgradeAdmin: "Maamulaha keliya ayaa beddeli kara qorshaha.",
-  needMore: "Ma u baahan tahay kayd dheeraad ah adigoon qorshaha beddelin? Nala soo xiriir si kayd loogu daro akoonkaaga.",
+  needMore:
+    "Ma u baahan tahay kayd dheeraad ah adigoon qorshaha beddelin? Nala soo xiriir si kayd loogu daro akoonkaaga.",
   subOrgsTitle: "Hay'ado hoose",
   loading: "Waa la rarayaa…",
   loadError: "Qorshahaaga lama soo qaadi karo.",

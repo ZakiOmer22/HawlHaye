@@ -54,16 +54,13 @@ export function OrgSwitcher({
 
   const activeId = state.activeOrgId ?? "";
   const homeName = state.home?.name ?? t("org.switch.home");
-  const activeName =
-    state.children.find((c) => c.id === activeId)?.name ?? homeName;
+  const activeName = state.children.find((c) => c.id === activeId)?.name ?? homeName;
 
   const options = [
     { id: "", name: homeName, isHome: true },
     ...state.children.map((c) => ({ id: c.id, name: c.name, isHome: false })),
   ];
-  const filtered = options.filter((o) =>
-    o.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const filtered = options.filter((o) => o.name.toLowerCase().includes(query.trim().toLowerCase()));
 
   async function change(value: string) {
     if (busy) return;
@@ -94,9 +91,7 @@ export function OrgSwitcher({
   return (
     <div
       ref={ref}
-      className={
-        isDrawer ? "relative w-full" : "relative flex items-center flex-shrink-0"
-      }
+      className={isDrawer ? "relative w-full" : "relative flex items-center flex-shrink-0"}
     >
       <button
         type="button"
@@ -147,9 +142,7 @@ export function OrgSwitcher({
 
           <div className="max-h-64 overflow-y-auto p-1">
             {filtered.length === 0 ? (
-              <p className="px-3 py-2 text-xs text-[#94A3B8]">
-                No organisations found
-              </p>
+              <p className="px-3 py-2 text-xs text-[#94A3B8]">No organisations found</p>
             ) : (
               filtered.map((o) => {
                 const selected = o.id === activeId;
@@ -174,10 +167,7 @@ export function OrgSwitcher({
           </div>
 
           {error && (
-            <p
-              role="alert"
-              className="px-3 py-2 text-xs text-red-300 border-t border-[#334155]"
-            >
+            <p role="alert" className="px-3 py-2 text-xs text-red-300 border-t border-[#334155]">
               {error}
             </p>
           )}

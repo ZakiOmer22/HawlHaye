@@ -80,7 +80,10 @@ jobs:
       - name: Seed test database
         run: npm run db:seed -w @hawl/api
 
-      - name: Check formatting
+      # Style only: reported as a warning, never blocks a merge.
+      # Fix locally with: npx prettier --write .
+      - name: Check formatting (warning only)
+        continue-on-error: true
         run: npm run format:check
 
       - name: Lint
@@ -95,13 +98,18 @@ jobs:
       - name: Build all workspaces
         run: npm run build
 
+      # Advisory: new upstream CVEs must not break unrelated merges. Weekly scan enforces it.
       - name: Dependency audit (production dependencies - high and above)
+        continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
 
       - name: Generate SBOM
+        continue-on-error: true
         run: npx --yes @cyclonedx/cyclonedx-npm@latest --omit dev --ignore-npm-errors --output-format JSON --output-file sbom.json
 
       - name: Upload SBOM
+        if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4.6.2
         with:
           name: sbom-${{ github.sha }}

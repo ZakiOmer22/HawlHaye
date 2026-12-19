@@ -225,13 +225,19 @@ orgRouter.get(
     const [session, kids, homeOrg] = await Promise.all([
       currentSession(req),
       childView(home),
-      prismaUnscoped.organization.findUnique({ where: { id: home }, select: { id: true, name: true, slug: true } }),
+      prismaUnscoped.organization.findUnique({
+        where: { id: home },
+        select: { id: true, name: true, slug: true },
+      }),
     ]);
     const canSwitch = !req.user!.isProvider && !req.user!.impersonatedById && kids.length > 0;
     res.json({
       canSwitch,
       home: homeOrg,
-      activeOrgId: canSwitch && session?.activeOrgId && kids.some((k) => k.id === session.activeOrgId) ? session.activeOrgId : null,
+      activeOrgId:
+        canSwitch && session?.activeOrgId && kids.some((k) => k.id === session.activeOrgId)
+          ? session.activeOrgId
+          : null,
       children: canSwitch ? kids.filter((k) => k.status === "ACTIVE") : [],
     });
   }),
@@ -240,7 +246,10 @@ orgRouter.get(
 orgRouter.post(
   "/switch",
   asyncHandler(async (req, res) => {
-    const { orgId } = z.object({ orgId: z.string().min(1).max(64).nullable() }).strict().parse(req.body);
+    const { orgId } = z
+      .object({ orgId: z.string().min(1).max(64).nullable() })
+      .strict()
+      .parse(req.body);
     const home = req.user!.homeOrgId;
     if (req.user!.isProvider || req.user!.impersonatedById)
       throw new HttpError(403, "Not available for this session", "forbidden");
@@ -248,15 +257,23 @@ orgRouter.post(
     if (!token) throw new HttpError(401, "Authentication required", "unauthenticated");
 
     if (orgId !== null) {
-      const me = await prismaUnscoped.user.findUnique({ where: { id: req.user!.id }, select: { twoFactorEnabled: true } });
+      const me = await prismaUnscoped.user.findUnique({
+        where: { id: req.user!.id },
+        select: { twoFactorEnabled: true },
+      });
       if (!me?.twoFactorEnabled)
-        throw new HttpError(403, "Turn on two-factor authentication or a passkey to switch organisations", "two_factor_required");
+        throw new HttpError(
+          403,
+          "Turn on two-factor authentication or a passkey to switch organisations",
+          "two_factor_required",
+        );
       const kid = await prismaUnscoped.organization.findFirst({
         where: { id: orgId, parentId: home },
         select: { id: true, status: true, name: true },
       });
       if (!kid) throw new HttpError(404, "Sub-organisation not found", "not_found");
-      if (kid.status !== "ACTIVE") throw new HttpError(403, "Sub-organisation is suspended", "org_suspended");
+      if (kid.status !== "ACTIVE")
+        throw new HttpError(403, "Sub-organisation is suspended", "org_suspended");
     }
 
     await prismaUnscoped.session.updateMany({
@@ -291,7 +308,8 @@ orgRouter.get(
   "/rollup",
   asyncHandler(async (req, res) => {
     const home = req.user!.homeOrgId;
-    if (req.user!.orgId !== home) throw new HttpError(403, "Switch back to your own organisation first", "forbidden");
+    if (req.user!.orgId !== home)
+      throw new HttpError(403, "Switch back to your own organisation first", "forbidden");
     const kids = await prismaUnscoped.organization.findMany({
       where: { parentId: home },
       select: { id: true, name: true, status: true, plan: true },
@@ -312,7 +330,10 @@ orgRouter.get(
 async function currentSession(req: import("express").Request) {
   const token = req.cookies?.[SESSION_COOKIE];
   if (!token) return null;
-  return prismaUnscoped.session.findUnique({ where: { tokenHash: hashToken(token) }, select: { activeOrgId: true } });
+  return prismaUnscoped.session.findUnique({
+    where: { tokenHash: hashToken(token) },
+    select: { activeOrgId: true },
+  });
 }
 
 /* ───────────── Vendor console: administrators of PROVIDER_ORG_ID only ───────────── */
