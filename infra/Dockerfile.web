@@ -30,6 +30,7 @@ RUN npm run build -w @hawl/web
 
 # ─────────────────────────────────────────────────────────────────
 FROM node:22-alpine AS runtime
+RUN apk upgrade --no-cache
 
 # The node base image ships npm/npx/corepack (with their own vulnerable bundled deps: tar,
 # cross-spawn, brace-expansion...). The app only runs `node`, so remove them from the runtime image.
