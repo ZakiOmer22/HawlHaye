@@ -44,26 +44,26 @@ export async function validateFileMagicBytes(fileBuffer: Buffer) {
   return type;
 }
 
-// Check global storage limit before saving
+/** Storage is limited PER ORGANISATION: plan allowance plus any add-on bought. Other organisations are never affected. */
 export async function assertStorageAvailable(additionalBytes: number) {
   const settings = await getSystemSettings();
   const org = await prismaUnscoped.organization.findUnique({
     where: { id: requireOrgId() },
-    select: { plan: true },
+    select: { plan: true, storageAddonMb: true },
   });
-  const planMb = org ? PLAN_LIMITS[org.plan].storageMb : Infinity;
-  const limitMb = Math.min(settings?.storageLimitMb ?? 10240, planMb);
-  const limitBytes = BigInt(limitMb) * 1024n * 1024n;
+  const planMb = org ? PLAN_LIMITS[org.plan].storageMb + (org.storageAddonMb ?? 0) : Infinity;
+  // Unlimited plans fall back to the platform-wide safety cap from system settings.
+  const limitMb = Number.isFinite(planMb) ? planMb : (settings?.storageLimitMb ?? 10240);
+  const limitBytes = BigInt(Math.round(limitMb)) * 1024n * 1024n;
 
-  // NOTE: Change 'attachment' to your actual Prisma model name for files
-  // (e.g., 'file', 'taskAttachment', etc.) and 'sizeBytes' to your actual size field.
+  // `prisma` here is tenant-scoped, so this sums only the current organisation's files.
   const agg = await prisma.attachment.aggregate({ _sum: { sizeBytes: true } });
   const usedBytes = BigInt(agg._sum.sizeBytes ?? 0);
 
   if (usedBytes + BigInt(additionalBytes) > limitBytes) {
     throw new HttpError(
       413,
-      "Global storage limit exceeded. Contact an administrator.",
+      "Your organisation has used all of its storage. Ask your administrator to upgrade the plan or add storage.",
       "storage_limit_exceeded",
     );
   }

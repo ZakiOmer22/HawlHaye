@@ -105,6 +105,8 @@ model Organization {
   status      OrgStatus @default(ACTIVE)
   trialEndsAt DateTime?
   edition         Edition   @default(EDUCATION)
+  /// Extra storage bought on top of the plan (MB). Set by the provider/portal when a customer buys an add-on.
+  storageAddonMb  Int       @default(0)
   /// Optional per-org display names for the fixed system roles, e.g. {"DEAN":"Managing Director"}.
   roleLabels      Json?
   /// Subscription is paid through this instant (null = never billed, e.g. the vendor's own org).

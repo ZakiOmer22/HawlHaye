@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "storageAddonMb" INTEGER NOT NULL DEFAULT 0;

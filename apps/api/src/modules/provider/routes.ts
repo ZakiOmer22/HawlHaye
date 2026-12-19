@@ -95,6 +95,7 @@ providerRouter.patch(
         status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
         suspendedReason: z.string().trim().max(300).nullable().optional(),
         paidUntil: z.coerce.date().nullable().optional(),
+        storageAddonMb: z.number().int().min(0).max(10_000_000).optional(),
       })
       .strict()
       .parse(req.body);

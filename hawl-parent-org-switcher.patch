@@ -1,0 +1,523 @@
+--- a/apps/api/prisma/schema.prisma	2026-12-15 06:25:09.000000000 +0300
++++ b/apps/api/prisma/schema.prisma	2026-12-18 12:15:18.960305516 +0300
+@@ -587,6 +587,8 @@
+   ip               String?
+   userAgent        String?
+   impersonatedById String?
++  /// Parent-org administrators only: child org they are currently working inside (validated on every request).
++  activeOrgId      String?
+ 
+   @@index([userId])
+   @@index([expiresAt])
+--- a/apps/api/src/types/express.d.ts	2026-12-13 17:50:26.000000000 +0300
++++ b/apps/api/src/types/express.d.ts	2026-12-18 12:15:18.960591134 +0300
+@@ -9,7 +9,10 @@
+         email: string;
+         role: Role;
+         officeId: string | null;
++        /** Organisation whose data this request sees (the child org while a parent admin is switched in). */
+         orgId: string;
++        /** The user's own organisation. Differs from orgId only while switched into a sub-organisation. */
++        homeOrgId: string;
+         /** Administrator of the vendor org (PROVIDER_ORG_ID): may manage every customer organisation. */
+         isProvider: boolean;
+       };
+--- a/apps/api/src/middleware/auth.ts	2026-12-14 04:27:58.000000000 +0300
++++ b/apps/api/src/middleware/auth.ts	2026-12-18 12:15:18.961884534 +0300
+@@ -1,5 +1,5 @@
+ import type { RequestHandler } from "express";
+-import { prisma } from "../lib/prisma";
++import { prisma, prismaUnscoped } from "../lib/prisma";
+ import { hashToken } from "../lib/tokens";
+ import { SESSION_COOKIE } from "../lib/cookies";
+ import { env } from "../config/env";
+@@ -29,6 +29,7 @@
+       expiresAt: true,
+       lastSeenAt: true,
+       impersonatedById: true,
++      activeOrgId: true,
+       user: {
+         select: {
+           id: true,
+@@ -51,7 +52,22 @@
+     throw new HttpError(403, "Account deactivated", "forbidden");
+   }
+   const isProvider = session.user.orgId === PROVIDER_ORG_ID && session.user.role === "ADMINISTRATOR";
+-  const org = session.user.organization;
++  let org = session.user.organization;
++
++  // Parent-org switcher. The active org lives on the session row (server-side, never from the client
++  // request) and is re-validated every time: only an ADMINISTRATOR of the parent can be inside a DIRECT
++  // child. Anything else silently falls back to the user's own org.
++  let effectiveOrgId = session.user.orgId;
++  if (session.activeOrgId && !isProvider && session.user.role === "ADMINISTRATOR" && !session.impersonatedById) {
++    const child = await prismaUnscoped.organization.findFirst({
++      where: { id: session.activeOrgId, parentId: session.user.orgId },
++      select: { id: true, status: true, paidUntil: true, parent: { select: { id: true, status: true, paidUntil: true } } },
++    });
++    if (child) {
++      effectiveOrgId = child.id;
++      org = child;
++    }
++  }
+   if (!isProvider) {
+     const reason = orgBlockReason(org) ?? (org.parent ? orgBlockReason(org.parent) : null);
+     if (reason) throw new HttpError(403, blockMessage(reason), "org_suspended");
+@@ -79,22 +95,31 @@
+     email: session.user.email,
+     role: session.user.role,
+     officeId: session.user.officeId,
+-    orgId: session.user.orgId,
++    orgId: effectiveOrgId,
++    homeOrgId: session.user.orgId,
+     isProvider,
+     impersonatedById: session.impersonatedById ?? null,
+   };
+ 
+   if (session.user.mustChangePassword) {
+-    const path = req.originalUrl.split("?")[0];
++    const p = req.originalUrl.split("?")[0];
+     const allowed =
+-      PASSWORD_ROTATION_ALLOWED.includes(path) || path.startsWith("/api/v1/auth/sessions");
++      PASSWORD_ROTATION_ALLOWED.includes(p) || p.startsWith("/api/v1/auth/sessions");
+     if (!allowed) {
+       throw new HttpError(403, "Password change required", "password_change_required");
+     }
+   }
+ 
+   // Everything downstream (route handlers, services, audit, notifications) is scoped to this org.
+-  tenantStore.run({ orgId: session.user.orgId }, () => next());
++  // Identity routes (the user's own profile, sessions, passkeys, notifications) always run in the home org,
++  // because the user row lives there.
++  const path = req.originalUrl.split("?")[0];
++  const homeScoped =
++    path.startsWith("/api/v1/auth") ||
++    path.startsWith("/api/v1/notifications") ||
++    path.startsWith("/api/v1/org/switch");
++  if (homeScoped) req.user.orgId = session.user.orgId;
++  tenantStore.run({ orgId: req.user.orgId }, () => next());
+ });
+ 
+ /** Sensitive actions (credentials, 2FA, approvals) are never allowed from an impersonated session. */
+--- a/apps/api/src/middleware/auth.test.ts	2026-12-13 17:50:26.000000000 +0300
++++ b/apps/api/src/middleware/auth.test.ts	2026-12-18 12:17:08.525539366 +0300
+@@ -62,6 +62,7 @@
+       role: "DEAN",
+       officeId: "o1",
+       orgId: "org1",
++      homeOrgId: "org1",
+       isProvider: false,
+       impersonatedById: null,
+     });
+--- a/apps/api/src/lib/audit.ts	2026-12-13 17:48:20.000000000 +0300
++++ b/apps/api/src/lib/audit.ts	2026-12-18 12:15:18.962056722 +0300
+@@ -75,9 +75,16 @@
+ 
+   // While an administrator impersonates someone, record the real actor in the entry itself.
+   const impersonatedBy = req?.user?.impersonatedById;
++  // Likewise while a parent-org administrator is switched into a sub-organisation.
++  const switchedFrom =
++    req?.user && req.user.homeOrgId !== req.user.orgId ? req.user.homeOrgId : undefined;
+   const meta = (
+-    impersonatedBy
+-      ? { ...((rawMeta as Record<string, unknown> | undefined) ?? {}), impersonatedBy }
++    impersonatedBy || switchedFrom
++      ? {
++          ...((rawMeta as Record<string, unknown> | undefined) ?? {}),
++          ...(impersonatedBy ? { impersonatedBy } : {}),
++          ...(switchedFrom ? { switchedFromOrg: switchedFrom } : {}),
++        }
+       : rawMeta
+   ) as Prisma.InputJsonValue | undefined;
+ 
+--- a/apps/api/src/modules/org/routes.ts	2026-12-15 12:47:47.000000000 +0300
++++ b/apps/api/src/modules/org/routes.ts	2026-12-18 12:15:25.483510437 +0300
+@@ -16,6 +16,9 @@
+   serializeLimits,
+ } from "../../lib/plans";
+ 
++import { hashToken } from "../../lib/tokens";
++import { SESSION_COOKIE } from "../../lib/cookies";
++import { runAsTenant } from "../../lib/tenant";
+ import { provisionOrg } from "../../lib/provision";
+ 
+ /* ───────────── Own organisation (administrators) ───────────── */
+@@ -138,7 +141,7 @@
+ orgRouter.get(
+   "/children",
+   asyncHandler(async (req, res) => {
+-    res.json({ organizations: await childView(req.user!.orgId) });
++    res.json({ organizations: await childView(req.user!.homeOrgId) });
+   }),
+ );
+ 
+@@ -155,7 +158,7 @@
+   "/children",
+   asyncHandler(async (req, res) => {
+     const input = childSchema.parse(req.body);
+-    const parentId = req.user!.orgId;
++    const parentId = req.user!.homeOrgId;
+     await assertSubOrgSlot(parentId);
+     const parent = await prismaUnscoped.organization.findUniqueOrThrow({
+       where: { id: parentId },
+@@ -179,7 +182,7 @@
+   asyncHandler(async (req, res) => {
+     const { status } = z.object({ status: z.enum(["ACTIVE", "SUSPENDED"]) }).strict().parse(req.body);
+     const id = String(req.params.id);
+-    const kid = await prismaUnscoped.organization.findFirst({ where: { id, parentId: req.user!.orgId } });
++    const kid = await prismaUnscoped.organization.findFirst({ where: { id, parentId: req.user!.homeOrgId } });
+     if (!kid) throw new HttpError(404, "Sub-organisation not found", "not_found");
+     await prismaUnscoped.organization.update({ where: { id }, data: { status } });
+     await writeAudit({
+@@ -189,10 +192,115 @@
+       entityId: id,
+       req,
+     });
+-    res.json({ organizations: await childView(req.user!.orgId) });
++    res.json({ organizations: await childView(req.user!.homeOrgId) });
+   }),
+ );
+ 
++/* ───────────── Parent-org switcher ─────────────
++ * One parent administrator can work inside each DIRECT sub-organisation without a second account.
++ * Downward only; the active org is stored on the session (server-side); every switch is audited;
++ * switching requires the administrator to have 2FA or a passkey. */
++orgRouter.get(
++  "/switch",
++  asyncHandler(async (req, res) => {
++    const home = req.user!.homeOrgId;
++    const [session, kids, homeOrg] = await Promise.all([
++      currentSession(req),
++      childView(home),
++      prismaUnscoped.organization.findUnique({ where: { id: home }, select: { id: true, name: true, slug: true } }),
++    ]);
++    const canSwitch = !req.user!.isProvider && !req.user!.impersonatedById && kids.length > 0;
++    res.json({
++      canSwitch,
++      home: homeOrg,
++      activeOrgId: canSwitch && session?.activeOrgId && kids.some((k) => k.id === session.activeOrgId) ? session.activeOrgId : null,
++      children: canSwitch ? kids.filter((k) => k.status === "ACTIVE") : [],
++    });
++  }),
++);
++
++orgRouter.post(
++  "/switch",
++  asyncHandler(async (req, res) => {
++    const { orgId } = z.object({ orgId: z.string().min(1).max(64).nullable() }).strict().parse(req.body);
++    const home = req.user!.homeOrgId;
++    if (req.user!.isProvider || req.user!.impersonatedById)
++      throw new HttpError(403, "Not available for this session", "forbidden");
++    const token = req.cookies?.[SESSION_COOKIE];
++    if (!token) throw new HttpError(401, "Authentication required", "unauthenticated");
++
++    if (orgId !== null) {
++      const me = await prismaUnscoped.user.findUnique({
++        where: { id: req.user!.id },
++        select: { twoFactorEnabled: true },
++      });
++      if (!me?.twoFactorEnabled)
++        throw new HttpError(403, "Turn on two-factor authentication or a passkey to switch organisations", "two_factor_required");
++      const kid = await prismaUnscoped.organization.findFirst({
++        where: { id: orgId, parentId: home },
++        select: { id: true, status: true, name: true },
++      });
++      if (!kid) throw new HttpError(404, "Sub-organisation not found", "not_found");
++      if (kid.status !== "ACTIVE") throw new HttpError(403, "Sub-organisation is suspended", "org_suspended");
++    }
++
++    await prismaUnscoped.session.updateMany({
++      where: { tokenHash: hashToken(token), userId: req.user!.id, revokedAt: null },
++      data: { activeOrgId: orgId },
++    });
++    // Audit in the org being entered (so its own admins can see it), and in the home org.
++    const meta = { from: req.user!.orgId, to: orgId ?? home } as never;
++    const effective = req.user!.orgId;
++    for (const target of new Set([home, orgId ?? effective])) {
++      req.user!.orgId = target;
++      try {
++        await runAsTenant(target, () =>
++          writeAudit({
++            actorId: req.user!.id,
++            action: orgId ? "org.switch_in" : "org.switch_out",
++            entityType: "Organization",
++            entityId: orgId ?? effective,
++            meta,
++            req,
++          }),
++        );
++      } finally {
++        req.user!.orgId = effective;
++      }
++    }
++    res.json({ activeOrgId: orgId });
++  }),
++);
++
++/** Parent-only roll-up across direct children: counts only, no records. */
++orgRouter.get(
++  "/rollup",
++  asyncHandler(async (req, res) => {
++    const home = req.user!.homeOrgId;
++    if (req.user!.orgId !== home) throw new HttpError(403, "Switch back to your own organisation first", "forbidden");
++    const kids = await prismaUnscoped.organization.findMany({
++      where: { parentId: home },
++      select: { id: true, name: true, status: true, plan: true },
++      orderBy: { name: "asc" },
++    });
++    const rows = await Promise.all(
++      kids.map(async (k) => ({
++        ...k,
++        users: await prismaUnscoped.user.count({ where: { orgId: k.id, active: true } }),
++        tasks: await prismaUnscoped.task.count({ where: { orgId: k.id } }),
++        offices: await prismaUnscoped.office.count({ where: { orgId: k.id } }),
++      })),
++    );
++    res.json({ organizations: rows });
++  }),
++);
++
++async function currentSession(req: import("express").Request) {
++  const token = req.cookies?.[SESSION_COOKIE];
++  if (!token) return null;
++  return prismaUnscoped.session.findUnique({ where: { tokenHash: hashToken(token) }, select: { activeOrgId: true } });
++}
++
+ /* ───────────── Vendor console: administrators of PROVIDER_ORG_ID only ───────────── */
+ orgRouter.use("/all", (req, _res, next) =>
+   req.user!.isProvider ? next() : next(new HttpError(403, "Only the vendor organisation can use this", "forbidden")),
+--- a/apps/web/lib/i18n/en.ts	2026-12-15 06:16:36.000000000 +0300
++++ b/apps/web/lib/i18n/en.ts	2026-12-18 17:23:23.618408953 +0300
+@@ -1321,6 +1321,10 @@
+   "app.tagline": "Transforming Education Through Technology",
+   "app.poweredBy": "Powered by",
+   "nav.contactPublisher": "Contact Publisher",
++  "org.switch.label": "Working in",
++  "org.switch.home": "My organisation",
++  "org.switch.error": "Could not switch organisation",
++  "org.switch.need2fa": "Turn on two-factor authentication or a passkey to switch organisations.",
+ } as const;
+ 
+ export type TranslationKey = keyof typeof en;
+--- a/apps/web/lib/i18n/so.ts	2026-12-15 06:16:36.000000000 +0300
++++ b/apps/web/lib/i18n/so.ts	2026-12-18 17:23:23.616144650 +0300
+@@ -1348,4 +1348,8 @@
+   "app.tagline": "Beddelidda Waxbarashada Tignoolajiyada",
+   "app.poweredBy": "Waxaa hagaya",
+   "nav.contactPublisher": "La xidhiidh Daabacaha",
++  "org.switch.label": "Waxaad ka shaqaynaysaa",
++  "org.switch.home": "Ururkayga",
++  "org.switch.error": "Lama beddeli karo ururka",
++  "org.switch.need2fa": "Daar xaqiijinta laba-talaabo ama furaha sirta si aad u beddesho ururka.",
+ };
+--- a/apps/web/lib/i18n/ar.ts	2026-12-15 06:16:36.000000000 +0300
++++ b/apps/web/lib/i18n/ar.ts	2026-12-18 17:23:23.617320423 +0300
+@@ -1295,4 +1295,8 @@
+   "app.tagline": "تحويل التعليم عبر التكنولوجيا",
+   "app.poweredBy": "بدعم من",
+   "nav.contactPublisher": "تواصل مع الناشر",
++  "org.switch.label": "تعمل داخل",
++  "org.switch.home": "مؤسستي",
++  "org.switch.error": "تعذّر تبديل المؤسسة",
++  "org.switch.need2fa": "فعّل المصادقة الثنائية أو مفتاح المرور لتبديل المؤسسات.",
+ };
+--- a/apps/web/components/layout/AppShell.tsx	2026-12-15 12:42:13.000000000 +0300
++++ b/apps/web/components/layout/AppShell.tsx	2026-12-18 17:23:26.990951401 +0300
+@@ -7,6 +7,7 @@
+ import { PoweredBy } from "./PoweredBy";
+ import { Logo } from "../ui/Logo";
+ import { safeImageUrl } from "@/lib/safe-url";
++import { OrgSwitcher } from "./OrgSwitcher";
+ import { PreferencesProvider, usePreferences } from "@/lib/preferences";
+ import { RealtimeProvider } from "@/lib/realtime";
+ import { LANGUAGES, roleLabel as roleLabelFor, type TranslationKey } from "@/lib/i18n";
+@@ -468,6 +469,8 @@
+           </div>
+         </div>
+ 
++        <OrgSwitcher enabled={isSysAdmin && !user.isProvider} />
++
+         {isSysAdmin && (
+           <button
+             onClick={() => setIsContactOpen(true)}
+--- /dev/null	2026-12-18 02:47:10.459325179 +0300
++++ b/apps/api/src/modules/org/switch.e2e.test.ts	2026-12-18 12:16:39.722361434 +0300
+@@ -0,0 +1,109 @@
++import request from "supertest";
++import { afterAll, beforeAll, describe, expect, it } from "vitest";
++import { createApp } from "../../app";
++import { loadEnv } from "../../config/env";
++import { prismaUnscoped } from "../../lib/prisma";
++import { provisionOrg } from "../../lib/provision";
++
++// TENANCY_TEST=1 DATABASE_URL=... npx vitest run src/modules/org/switch.e2e.test.ts
++const app = createApp(loadEnv({ NODE_ENV: "test" } as NodeJS.ProcessEnv));
++const PW = "Str0ng-Passw0rd-123";
++const tag = Date.now().toString(36);
++const em = (n: string) => `${n}-${tag}@sw.test`;
++const ids: string[] = [];
++
++async function login(email: string) {
++  const r = await request(app).post("/api/v1/auth/login").send({ email, password: PW });
++  if (!r.headers["set-cookie"]) throw new Error("login failed " + r.status + JSON.stringify(r.body));
++  return (r.headers["set-cookie"]?.[0] as string | undefined)?.split(";")[0] as string;
++}
++const get = (c: string, p: string) => request(app).get(`/api/v1${p}`).set("Cookie", c);
++const post = (c: string, p: string, b: object) => request(app).post(`/api/v1${p}`).set("Cookie", c).send(b);
++
++describe.skipIf(!process.env.TENANCY_TEST)("parent-org switcher", () => {
++  let parent = "", kid1 = "", kid2 = "", other = "";
++  let P = "", K1 = "", O = "";
++
++  beforeAll(async () => {
++    const mk = async (n: string, parentId?: string) => {
++      const r = await provisionOrg({ name: `SW ${n} ${tag}`, adminName: n, adminEmail: em(n), adminPassword: PW, plan: "BUSINESS", parentId });
++      ids.push(r.orgId);
++      return r.orgId;
++    };
++    parent = await mk("parent");
++    kid1 = await mk("kid1", parent);
++    kid2 = await mk("kid2", parent);
++    other = await mk("other");
++    await prismaUnscoped.office.create({ data: { orgId: kid1, name: "Kid1 Registry", type: "ADMINISTRATION" } });
++    await prismaUnscoped.office.create({ data: { orgId: kid2, name: "Kid2 Registry", type: "ADMINISTRATION" } });
++    [P, K1, O] = [await login(em("parent")), await login(em("kid1")), await login(em("other"))];
++    await prismaUnscoped.user.updateMany({ where: { email: { in: [em("parent"), em("other")] } }, data: { twoFactorEnabled: true } });
++  });
++
++  afterAll(async () => {
++    try {
++      await prismaUnscoped.session.deleteMany({ where: { user: { orgId: { in: ids } } } });
++      await prismaUnscoped.office.deleteMany({ where: { orgId: { in: ids } } });
++    } catch { /* harmless */ }
++  });
++
++  it("lists only direct children", async () => {
++    const r = await get(P, "/org/switch");
++    expect(r.body.canSwitch).toBe(true);
++    expect(r.body.children.map((c: { id: string }) => c.id).sort()).toEqual([kid1, kid2].sort());
++    expect((await get(K1, "/org/switch")).body.canSwitch).toBe(false);
++  });
++
++  it("switching needs 2FA", async () => {
++    await prismaUnscoped.user.updateMany({ where: { email: em("parent") }, data: { twoFactorEnabled: false } });
++    expect((await post(P, "/org/switch", { orgId: kid1 })).status).toBe(403);
++    await prismaUnscoped.user.updateMany({ where: { email: em("parent") }, data: { twoFactorEnabled: true } });
++  });
++
++  it("parent switches into a child, sees only that child's data, and can switch out", async () => {
++    expect((await post(P, "/org/switch", { orgId: kid1 })).status).toBe(200);
++    const offices = (await get(P, "/offices")).body;
++    const names = JSON.stringify(offices);
++    expect(names).toContain("Kid1 Registry");
++    expect(names).not.toContain("Kid2 Registry");
++    expect((await get(P, "/org")).body.organization.id).toBe(kid1);
++    expect((await get(P, "/auth/me")).status).toBe(200); // identity still resolves
++    expect((await post(P, "/org/switch", { orgId: kid2 })).status).toBe(200); // sibling swap via parent is fine
++    expect(JSON.stringify((await get(P, "/offices")).body)).toContain("Kid2 Registry");
++    expect((await post(P, "/org/switch", { orgId: null })).status).toBe(200);
++    expect((await get(P, "/org")).body.organization.id).toBe(parent);
++  });
++
++  it("every switch is audited", async () => {
++    const n = await prismaUnscoped.auditLog.count({ where: { action: { in: ["org.switch_in", "org.switch_out"] }, orgId: { in: [parent, kid1, kid2] } } });
++    expect(n).toBeGreaterThanOrEqual(4);
++  });
++
++  it("cannot reach an org that is not a direct child", async () => {
++    expect((await post(P, "/org/switch", { orgId: other })).status).toBe(404);
++    expect((await post(P, "/org/switch", { orgId: "org_default" })).status).toBe(404);
++    expect((await post(O, "/org/switch", { orgId: kid1 })).status).toBe(404);
++  });
++
++  it("a sub-org admin cannot go up or sideways", async () => {
++    expect((await post(K1, "/org/switch", { orgId: parent })).status).toBeGreaterThanOrEqual(400);
++    expect((await post(K1, "/org/switch", { orgId: kid2 })).status).toBeGreaterThanOrEqual(400);
++    expect((await get(K1, "/org")).body.organization.id).toBe(kid1);
++  });
++
++  it("a forged active org on the session is ignored", async () => {
++    await prismaUnscoped.session.updateMany({ where: { user: { email: em("other") } }, data: { activeOrgId: kid1 } });
++    expect((await get(O, "/org")).body.organization.id).toBe(other);
++    await prismaUnscoped.session.updateMany({ where: { user: { email: em("kid1") } }, data: { activeOrgId: parent } });
++    expect((await get(K1, "/org")).body.organization.id).toBe(kid1);
++  });
++
++  it("roll-up is parent-only counts; suspended child blocks switching", async () => {
++    const r = await get(P, "/org/rollup");
++    expect(r.status).toBe(200);
++    expect(r.body.organizations.length).toBe(2);
++    expect((await get(K1, "/org/rollup")).body.organizations).toEqual([]);
++    await prismaUnscoped.organization.update({ where: { id: kid2 }, data: { status: "SUSPENDED" } });
++    expect((await post(P, "/org/switch", { orgId: kid2 })).status).toBe(403);
++  });
++});
+--- /dev/null	2026-12-18 02:47:10.459325179 +0300
++++ b/apps/web/components/layout/OrgSwitcher.tsx	2026-12-18 17:23:26.989323460 +0300
+@@ -0,0 +1,62 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import { Building2 } from "lucide-react";
++import { api, ApiError } from "@/lib/api";
++import { usePreferences } from "@/lib/preferences";
++
++type SwitchState = {
++  canSwitch: boolean;
++  home: { id: string; name: string } | null;
++  activeOrgId: string | null;
++  children: { id: string; name: string }[];
++};
++
++/** Parent-org administrators: pick which sub-organisation to work in. Renders nothing for everyone else. */
++export function OrgSwitcher({ enabled }: { enabled: boolean }) {
++  const { t } = usePreferences();
++  const [state, setState] = useState<SwitchState | null>(null);
++  const [error, setError] = useState<string | null>(null);
++
++  useEffect(() => {
++    if (!enabled) return;
++    api<SwitchState>("/org/switch")
++      .then(setState)
++      .catch(() => setState(null));
++  }, [enabled]);
++
++  if (!state?.canSwitch) return null;
++
++  async function change(value: string) {
++    setError(null);
++    try {
++      await api("/org/switch", { method: "POST", body: JSON.stringify({ orgId: value || null }) });
++      window.location.reload(); // every screen re-fetches inside the new organisation
++    } catch (e) {
++      setError(e instanceof ApiError && e.code === "two_factor_required" ? t("org.switch.need2fa") : t("org.switch.error"));
++    }
++  }
++
++  return (
++    <div className="flex items-center gap-2 flex-shrink-0">
++      <Building2 size={14} className="text-[var(--accent)]" aria-hidden="true" />
++      <label className="sr-only" htmlFor="org-switch">
++        {t("org.switch.label")}
++      </label>
++      <select
++        id="org-switch"
++        value={state.activeOrgId ?? ""}
++        onChange={(e) => void change(e.target.value)}
++        className="max-w-[10rem] sm:max-w-[16rem] rounded-lg border border-[#334155] bg-[#0F172A] px-2 py-1.5 text-xs sm:text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
++      >
++        <option value="">{state.home?.name ?? t("org.switch.home")}</option>
++        {state.children.map((c) => (
++          <option key={c.id} value={c.id}>
++            {c.name}
++          </option>
++        ))}
++      </select>
++      {error && <span role="alert" className="text-xs text-red-300">{error}</span>}
++    </div>
++  );
++}
+--- /dev/null	2026-12-18 02:47:10.459325179 +0300
++++ b/apps/api/prisma/migrations/20261218000000_session_active_org/migration.sql	2026-12-18 12:15:18.964006829 +0300
+@@ -0,0 +1 @@
++ALTER TABLE "sessions" ADD COLUMN "activeOrgId" TEXT;
