@@ -54,6 +54,7 @@ export const ar: Record<TranslationKey, string> = {
   "role.labsCoordinator": "منسق المختبرات",
   "role.administrator": "المسؤول",
   "role.labTechnician": "فني المختبر",
+  "role.officeAdmin": "مسؤول المكتب",
 
   "status.unassigned": "غير مسندة",
   "status.assigned": "مسندة",

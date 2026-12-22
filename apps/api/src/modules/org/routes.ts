@@ -4,7 +4,7 @@ import { prismaUnscoped } from "../../lib/prisma";
 import { Prisma } from "../../generated/prisma/client";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requirePermission } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
 import { passwordSchema } from "../../lib/password-policy";
 import { writeAudit } from "../../lib/audit";
@@ -18,7 +18,7 @@ import { provisionOrg } from "../../lib/provision";
 
 /* ───────────── Own organisation (administrators) ───────────── */
 export const orgRouter = Router();
-orgRouter.use(requireAuth, requireRole("ADMINISTRATOR"));
+orgRouter.use(requireAuth, requirePermission("org.manage"));
 
 const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_LOGO_CHARS = 400_000; // ~300 KB of image

@@ -28,6 +28,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   LABS_COORDINATOR: "Labs Coordinator",
   ADMINISTRATOR: "Administrator",
   LAB_TECHNICIAN: "Lab Technician",
+  OFFICE_ADMIN: "Office Admin",
 };
 
 export const STATUS_KEY: Record<TaskStatus, TranslationKey> = {

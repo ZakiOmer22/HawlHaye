@@ -8,7 +8,7 @@ import { writeAudit } from "../../lib/audit";
 import { logSecurityEvent } from "../../lib/security";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requirePermission } from "../../middleware/rbac";
 import { require2FAForHighRisk } from "../../middleware/require2FA";
 import { passwordSchema } from "../../lib/password-policy";
 import { hashPassword } from "../../lib/password";
@@ -24,11 +24,23 @@ import { assertUserSlot } from "../../lib/plans";
 export const usersRouter = Router();
 
 /** A Dean must never be able to lock out, unlock or reset an Administrator account. */
-async function assertActorMayManage(actor: { role: Role }, targetId: string): Promise<void> {
-  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { role: true } });
+async function assertActorMayManage(
+  actor: { role: Role; officeId?: string | null },
+  targetId: string,
+): Promise<void> {
+  const target = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { role: true, officeId: true },
+  });
   if (!target) throw new HttpError(404, "User not found", "not_found");
   if (actor.role === "DEAN" && target.role === "ADMINISTRATOR") {
     throw new HttpError(403, "You cannot modify an Administrator account.", "forbidden");
+  }
+  // An Office Admin only looks after technicians in their own office.
+  if (actor.role === "OFFICE_ADMIN") {
+    if (target.role !== "LAB_TECHNICIAN" || !actor.officeId || target.officeId !== actor.officeId) {
+      throw new HttpError(403, "You can only manage technicians in your own office.", "forbidden");
+    }
   }
 }
 
@@ -39,6 +51,7 @@ const ROLES: [Role, ...Role[]] = [
   "LABS_COORDINATOR",
   "ADMINISTRATOR",
   "LAB_TECHNICIAN",
+  "OFFICE_ADMIN",
 ];
 
 // Fix: Defined locally since it's missing from @hawl/shared
@@ -129,7 +142,7 @@ usersRouter.use(requireAuth);
 
 usersRouter.get(
   "/invites",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("users.invite"),
   asyncHandler(async (_req, res) => {
     const data = await prisma.invite.findMany({
       where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
@@ -152,7 +165,7 @@ usersRouter.get(
 
 usersRouter.delete(
   "/invites/:id",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("users.invite"),
   asyncHandler(async (req, res) => {
     const invite = await prisma.invite.findUnique({ where: { id: req.params.id } });
     if (!invite) throw new HttpError(404, "Invite not found", "not_found");
@@ -198,7 +211,7 @@ usersRouter.get(
 // Reporting lines: who a Lab Technician reports to, and which coordinators an Administrator works for.
 usersRouter.patch(
   "/:id/hierarchy",
-  requireRole("ADMINISTRATOR", "DEAN", "DEPUTY"),
+  requirePermission("users.hierarchy"),
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     const id = String(req.params.id);
@@ -269,7 +282,7 @@ usersRouter.patch(
 
 usersRouter.get(
   "/",
-  requireRole("ADMINISTRATOR", "DEAN", "DEPUTY"),
+  requirePermission("users.list"),
   asyncHandler(async (req, res) => {
     const includeInactive = req.query.includeInactive === "true";
     const data = await prisma.user.findMany({
@@ -294,7 +307,7 @@ usersRouter.get(
 
 usersRouter.get(
   "/:id",
-  requireRole("ADMINISTRATOR", "DEAN", "DEPUTY"),
+  requirePermission("users.list"),
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUnique({
       where: { id: req.params.id },
@@ -326,10 +339,18 @@ const inviteSchema = z
 
 usersRouter.post(
   "/invite",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("users.invite"),
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     const input = inviteSchema.parse(req.body);
+    if (req.user!.role === "OFFICE_ADMIN") {
+      if (input.role !== "LAB_TECHNICIAN") {
+        throw new HttpError(403, "You can only invite technicians.", "forbidden");
+      }
+      if (!req.user!.officeId)
+        throw new HttpError(403, "You have no office assigned.", "forbidden");
+      input.officeId = req.user!.officeId; // always their own office
+    }
     await assertUserSlot(requireOrgId());
     const existing = await prisma.user.findUnique({ where: { email: input.email } });
     if (existing?.passwordHash) {
@@ -444,7 +465,7 @@ const updateUserSchema = z
 
 usersRouter.patch(
   "/:id",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("users.edit"),
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     const input = updateUserSchema.parse(req.body);
@@ -510,7 +531,7 @@ usersRouter.patch(
 
 usersRouter.post(
   "/:id/deactivate",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("users.deactivate"),
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     if (req.params.id === req.user!.id) {
@@ -551,7 +572,7 @@ usersRouter.post(
 
 usersRouter.post(
   "/:id/reactivate",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("users.deactivate"),
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     await assertActorMayManage(req.user!, req.params.id);
@@ -581,7 +602,7 @@ usersRouter.post(
 
 usersRouter.post(
   "/:id/unlock",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("users.unlock"),
   asyncHandler(async (req, res) => {
     await assertActorMayManage(req.user!, req.params.id);
     const user = await prisma.user.findUnique({ where: { id: req.params.id } });
@@ -614,7 +635,7 @@ usersRouter.post(
 
 usersRouter.post(
   "/:id/reset-link",
-  requireRole("ADMINISTRATOR"),
+  requirePermission("users.resetlink"),
   require2FAForHighRisk,
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.params.id } });

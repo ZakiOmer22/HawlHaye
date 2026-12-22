@@ -7,16 +7,11 @@ import crypto from "crypto";
 import fs from "fs";
 import { makeLimiter } from "../../lib/rate-limit";
 import { safeFromBuffer } from "../../lib/safe-file-type";
-import {
-  createTaskSchema,
-  assignTaskSchema,
-  transitionSchema,
-  TASK_CREATOR_ROLES,
-} from "@hawl/shared";
+import { createTaskSchema, assignTaskSchema, transitionSchema } from "@hawl/shared";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requirePermission } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
 import { logSecurityEvent } from "../../lib/security";
 import { writeAudit } from "../../lib/audit";
@@ -240,7 +235,7 @@ tasksRouter.get(
 
 tasksRouter.post(
   "/",
-  requireRole(...TASK_CREATOR_ROLES),
+  requirePermission("tasks.create"),
   asyncHandler(async (req, res) => {
     const input = createTaskSchema.parse(req.body);
     const task = await createTask(req.user!, input);
@@ -304,7 +299,7 @@ tasksRouter.patch(
   "/:id",
   // Editing task details (deadline, priority, office...) is a leadership action; owners and
   // delegates move tasks through the workflow instead of rewriting their own deadlines.
-  requireRole("DEAN", "DEPUTY"),
+  requirePermission("tasks.edit"),
   asyncHandler(async (req, res) => {
     const id = pathParam(req, "id");
     const task = await prisma.task.findUnique({ where: { id }, include: { delegations: true } });
@@ -355,7 +350,7 @@ tasksRouter.patch(
 
 tasksRouter.post(
   "/:id/assign",
-  requireRole("DEAN", "DEPUTY", "FACULTY_COORDINATOR", "LABS_COORDINATOR"),
+  requirePermission("tasks.assign"),
   asyncHandler(async (req, res) => {
     const id = pathParam(req, "id");
     const task = await prisma.task.findUnique({ where: { id }, include: { delegations: true } });
@@ -690,7 +685,7 @@ tasksRouter.get(
 
 tasksRouter.delete(
   "/:id",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("tasks.delete"),
   asyncHandler(async (req, res) => {
     await softDeleteTask(req.user!, pathParam(req, "id"));
     notificationBus.emit("board-changed");

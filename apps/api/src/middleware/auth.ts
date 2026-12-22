@@ -44,7 +44,8 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
               id: true,
               status: true,
               paidUntil: true,
-              parent: { select: { id: true, status: true, paidUntil: true } },
+              access: true,
+              parent: { select: { id: true, status: true, paidUntil: true, access: true } },
             },
           },
         },
@@ -76,7 +77,8 @@ export const requireAuth: RequestHandler = asyncHandler(async (req, _res, next) 
         id: true,
         status: true,
         paidUntil: true,
-        parent: { select: { id: true, status: true, paidUntil: true } },
+        access: true,
+        parent: { select: { id: true, status: true, paidUntil: true, access: true } },
       },
     });
     if (child) {

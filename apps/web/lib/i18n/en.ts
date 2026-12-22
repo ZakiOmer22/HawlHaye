@@ -31,6 +31,11 @@ export const en = {
   "nav.dashboard": "Dashboard",
   "nav.reports": "Analytics",
   "nav.users": "Users",
+  "nav.ops": "Operations",
+  "nav.helpCenter": "Help center",
+  "nav.updates": "What's new",
+  "nav.megaMenu": "Management",
+  "nav.access": "Roles & Features",
   "nav.offices": "Offices",
   "nav.categories": "Categories",
   "nav.help": "Help",
@@ -52,6 +57,7 @@ export const en = {
   "role.labsCoordinator": "Labs Coordinator",
   "role.administrator": "Administrator",
   "role.labTechnician": "Lab Technician",
+  "role.officeAdmin": "Office Admin",
 
   "status.unassigned": "Unassigned",
   "status.assigned": "Assigned",
@@ -1325,6 +1331,146 @@ export const en = {
   "org.switch.home": "My organisation",
   "org.switch.error": "Could not switch organisation",
   "org.switch.need2fa": "Turn on two-factor authentication or a passkey to switch organisations.",
+
+  // ── Access control (Roles & Features) ─────────────────────
+  "access.eyebrow": "Access control",
+  "access.title": "Roles & Features",
+  "access.subtitle":
+    "Two things are controlled here: system modules (whether a feature is available at all in your organisation) and role permissions (which people of a given role can use each action). Changes take effect immediately and are recorded in the audit log.",
+  "access.reset": "Reset to defaults",
+  "access.reset.confirm": "Reset every role and feature back to the defaults?",
+  "access.error.load": "Could not load access settings.",
+  "access.error.save": "Could not save the change.",
+
+  "access.modules.title": "System modules",
+  "access.modules.desc":
+    "Turning a module off hides its pages and blocks its API for every role in your organisation — including administrators. Use this only when you want to switch an entire part of the product off (e.g. during a rollout). On makes it available to every role that has the corresponding permissions below.",
+  "access.modules.on": "Visible to the roles that have permission below.",
+  "access.modules.off": "Hidden for everyone in this organisation.",
+
+  "access.roles.title": "What each role can do",
+  "access.roles.desc":
+    "Pick a role first, then switch individual actions on or off. Each row says exactly what is being allowed in plain English, and the small code under it is the permission key (useful when reviewing the audit log or an API error).",
+  "access.roles.summary.changed":
+    "{role} can do {count} of {total} actions · {changed} changed from the default.",
+  "access.roles.summary.default": "{role} can do {count} of {total} actions · using the defaults.",
+  "access.roles.changed": "Changed from default",
+  "access.roles.locked": "Always on for the main admin",
+  "access.roles.can": "{role} can do this.",
+  "access.roles.cannot": "{role} cannot do this.",
+
+  "access.feature.tasks": "Task board",
+  "access.feature.reports": "Reports & exports",
+  "access.feature.dailyReports": "Daily reports",
+  "access.feature.tickets": "Support tickets",
+  "access.feature.audit": "Audit log",
+
+  "access.group.people": "People",
+  "access.group.people.desc":
+    "Who can sign in, what they can see, and how their accounts are managed.",
+  "access.group.offices": "Offices & categories",
+  "access.group.offices.desc":
+    "The organisational structure used to filter tasks, reports, and user assignments.",
+  "access.group.categories": "Categories",
+  "access.group.categories.desc": "The colour-coded categories used to organise tasks.",
+  "access.group.tasks": "Tasks",
+  "access.group.tasks.desc": "Creating, editing, and assigning tasks on the board.",
+  "access.group.reports": "Reports",
+  "access.group.reports.desc": "Daily reports, leadership summaries, and exportable reports.",
+  "access.group.system": "System",
+  "access.group.system.desc": "Audit trail, organisation settings, billing, and access control.",
+
+  "access.perm.users.list": "See the list of people",
+  "access.perm.users.invite": "Invite people and manage invites",
+  "access.perm.users.edit": "Edit a person (name, role, office)",
+  "access.perm.users.deactivate": "Deactivate and reactivate people",
+  "access.perm.users.unlock": "Unlock accounts",
+  "access.perm.users.hierarchy": "Set who reports to whom",
+  "access.perm.users.resetlink": "Create password reset links",
+  "access.perm.offices.manage": "Create and edit offices",
+  "access.perm.categories.manage": "Create and edit categories",
+  "access.perm.categories.archive": "Archive categories",
+  "access.perm.tasks.create": "Create tasks",
+  "access.perm.tasks.edit": "Edit task details",
+  "access.perm.tasks.assign": "Assign tasks",
+  "access.perm.tasks.delete": "Delete tasks",
+  "access.perm.dailyreports.submit": "File the daily report",
+  "access.perm.dailyreports.review": "See all daily reports",
+  "access.perm.reports.view": "Open reports",
+  "access.perm.reports.detail": "Detailed reports and exports",
+  "access.perm.reports.leadership": "Leadership summary",
+  "access.perm.reports.full": "Organisation-wide report",
+  "access.perm.audit.view": "View the audit log",
+  "access.perm.audit.verify": "Verify audit log integrity",
+  "access.perm.org.manage": "Organisation settings",
+  "access.perm.billing.manage": "Plan and billing",
+  "access.perm.access.manage": "Change roles and features",
+
+  // ── Reporting Lines ───────────────────────────────────────
+  "reporting.eyebrow": "Admin",
+  "reporting.title": "Reporting Lines",
+  "reporting.subtitle":
+    "Coordinators see the tasks of the people who report to them. Set the lines here.",
+  "reporting.stats.technicians": "Lab technicians",
+  "reporting.stats.coordinators": "Coordinators",
+  "reporting.stats.admins": "Administrators",
+  "reporting.stats.total": "Total staff",
+  "reporting.stats.unassigned": "{count} unassigned",
+  "reporting.section.technicians.title": "Lab technicians",
+  "reporting.section.technicians.desc":
+    "Who each technician reports to. Coordinators see and can review the tasks of the people below them.",
+  "reporting.section.technicians.empty": "No Lab Technicians yet.",
+  "reporting.section.admins.title": "Administrators",
+  "reporting.section.admins.desc":
+    "Which coordinators each administrator works for. They will see those coordinators' work in their boards and reports.",
+  "reporting.section.admins.empty": "No Administrators yet.",
+  "reporting.select.ariaLabel": "Supervisor for {name}",
+  "reporting.select.noSupervisor": "No supervisor",
+  "reporting.reportsTo": "Reports to",
+  "reporting.worksFor": "Works for",
+  "reporting.unassigned": "Unassigned",
+  "reporting.noCoordinators.title": "No coordinators yet",
+  "reporting.noCoordinators.desc":
+    "Add at least one Faculty Coordinator or Labs Coordinator before assigning supervisors.",
+  "reporting.noCoordinators.short": "No coordinators to link yet.",
+  "reporting.badge.faculty": "Faculty Coordinator",
+  "reporting.badge.labs": "Labs Coordinator",
+  "reporting.legend.title": "How reporting lines work",
+  "reporting.legend.desc":
+    "A technician's supervisor controls who can see their tasks and review their work. An administrator's coordinator links control whose work they see in their own boards.",
+  "reporting.legend.technician.role": "Lab technician",
+  "reporting.legend.technician": "Supervised by a coordinator, who reviews their work.",
+  "reporting.legend.coordinator.role": "Coordinator",
+  "reporting.legend.coordinator":
+    "Sees the tasks of everyone who reports to them, and anyone linked to them.",
+  "reporting.legend.admin.role": "Administrator",
+  "reporting.legend.admin":
+    "Links to the coordinators whose work they manage in their own boards and reports.",
+  "reporting.error.load": "Could not load users.",
+  "reporting.error.forbidden":
+    "Only the Dean, Deputy or system administrator can set reporting lines.",
+  "reporting.error.save": "Could not save. Please try again.",
+  "reporting.success.saved": "Saved.",
+
+  // ── Settings · Role permissions ───────────────────────────
+  "settings.perms.title": "Role access",
+  "settings.perms.desc":
+    "Choose which pages appear in the navigation bar for each role. Administrators always have full access.",
+  "settings.perms.roleTabsLabel": "Role",
+  "settings.perms.summary": "{role} can see {count} of {total} pages.",
+  "settings.perms.enableAll": "Enable all",
+  "settings.perms.disableAll": "Disable all",
+  "settings.perms.canSee": "{role} can see this page.",
+  "settings.perms.cannotSee": "{role} cannot see this page.",
+  "settings.perms.group.workspace": "Workspace",
+  "settings.perms.group.workspace.desc":
+    "The day-to-day pages: task board, personal queue, review queue, and dashboard.",
+  "settings.perms.group.reports": "Reports",
+  "settings.perms.group.reports.desc": "Analytics dashboards and exportable reports.",
+  "settings.perms.group.admin": "Administration",
+  "settings.perms.group.admin.desc": "Manage people, offices, categories, and the audit log.",
+  "settings.perms.group.support": "Support",
+  "settings.perms.group.support.desc": "The support ticket center.",
 } as const;
 
 export type TranslationKey = keyof typeof en;

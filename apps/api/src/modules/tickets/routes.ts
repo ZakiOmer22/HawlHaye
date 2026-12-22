@@ -1,4 +1,5 @@
 // apps/api/src/modules/tickets/routes.ts
+import { requireFeature } from "../../middleware/rbac";
 import { Router } from "express";
 import { z } from "zod";
 import path from "node:path";
@@ -50,7 +51,7 @@ const ADMIN_ROLES = new Set(["ADMINISTRATOR", "DEAN"]);
 const isAdmin = (role: string) => ADMIN_ROLES.has(role);
 
 export const ticketsRouter = Router();
-ticketsRouter.use(requireAuth);
+ticketsRouter.use(requireAuth, requireFeature("support"));
 
 // ── GET / — List all tickets ──
 ticketsRouter.get(

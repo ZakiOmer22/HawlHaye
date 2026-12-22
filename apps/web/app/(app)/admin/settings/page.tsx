@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { api, ApiError } from "@/lib/api";
 import { safeImageUrl } from "@/lib/safe-url";
 import { fileToLogoDataUrl } from "@/lib/logo";
-import { usePreferences } from "@/lib/preferences";
+import { usePreferences, type TranslationKey } from "@/lib/preferences";
 import { EmbeddedProvider } from "@/components/admin/AdminUi";
 import { SecurityPanel } from "@/components/admin/SecurityPanel";
 import { BackupsPanel } from "@/components/admin/BackupsPanel";
@@ -21,6 +21,7 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
+  Info,
   Building,
   Mail,
   Globe,
@@ -73,26 +74,63 @@ const TAB_IDS: readonly Tab[] = [
   "plans",
 ];
 
-const PAGES = [
-  { key: "/board", label: "Board", icon: LayoutGrid },
-  { key: "/my-tasks", label: "My Tasks", icon: CheckSquare },
-  { key: "/delegations", label: "Delegations", icon: Inbox },
-  { key: "/review", label: "Review Queue", icon: ClipboardCheck },
-  { key: "/dashboard", label: "Dashboard", icon: Gauge },
-  { key: "/reports", label: "Analytics dashboard", icon: BarChart3 },
-  { key: "/admin/users", label: "Users", icon: Users },
-  { key: "/admin/offices", label: "Offices", icon: Building2 },
-  { key: "/admin/categories", label: "Categories", icon: Tag },
-  { key: "/admin/audit", label: "Audit Log", icon: ScrollText },
-  { key: "/support", label: "Support", icon: Ticket },
+type PageDef = { key: string; label: string; labelKey: TranslationKey; icon: React.ElementType };
+type RoleDef = { key: string; label: string; labelKey: TranslationKey };
+
+const PAGES: PageDef[] = [
+  { key: "/board", label: "Board", labelKey: "nav.board", icon: LayoutGrid },
+  { key: "/my-tasks", label: "My Tasks", labelKey: "nav.myTasks", icon: CheckSquare },
+  { key: "/delegations", label: "Delegations", labelKey: "nav.delegations", icon: Inbox },
+  { key: "/review", label: "Review Queue", labelKey: "nav.review", icon: ClipboardCheck },
+  { key: "/dashboard", label: "Dashboard", labelKey: "nav.dashboard", icon: Gauge },
+  { key: "/reports", label: "Analytics dashboard", labelKey: "nav.reports", icon: BarChart3 },
+  { key: "/admin/users", label: "Users", labelKey: "nav.users", icon: Users },
+  { key: "/admin/offices", label: "Offices", labelKey: "nav.offices", icon: Building2 },
+  { key: "/admin/categories", label: "Categories", labelKey: "nav.categories", icon: Tag },
+  { key: "/admin/audit", label: "Audit Log", labelKey: "nav.audit", icon: ScrollText },
+  { key: "/support", label: "Support", labelKey: "nav.support", icon: Ticket },
 ];
 
-const ROLES = [
-  { key: "DEAN", label: "Dean" },
-  { key: "DEPUTY", label: "Deputy" },
-  { key: "FACULTY_COORDINATOR", label: "Faculty Coord." },
-  { key: "LABS_COORDINATOR", label: "Labs Coord." },
-  { key: "LAB_TECHNICIAN", label: "Lab Technician" },
+const ROLES: RoleDef[] = [
+  { key: "DEAN", label: "Dean", labelKey: "role.dean" },
+  { key: "DEPUTY", label: "Deputy", labelKey: "role.deputy" },
+  { key: "FACULTY_COORDINATOR", label: "Faculty Coord.", labelKey: "role.facultyCoordinator" },
+  { key: "LABS_COORDINATOR", label: "Labs Coord.", labelKey: "role.labsCoordinator" },
+  { key: "LAB_TECHNICIAN", label: "Lab Technician", labelKey: "role.labTechnician" },
+  { key: "OFFICE_ADMIN", label: "Office Admin", labelKey: "role.officeAdmin" },
+];
+
+/** Groups used only in the permissions tab so pages are easier to scan. */
+const PAGE_GROUPS: {
+  id: string;
+  titleKey: TranslationKey;
+  descKey: TranslationKey;
+  pages: string[];
+}[] = [
+  {
+    id: "workspace",
+    titleKey: "settings.perms.group.workspace",
+    descKey: "settings.perms.group.workspace.desc",
+    pages: ["/board", "/my-tasks", "/delegations", "/review", "/dashboard"],
+  },
+  {
+    id: "reports",
+    titleKey: "settings.perms.group.reports",
+    descKey: "settings.perms.group.reports.desc",
+    pages: ["/reports"],
+  },
+  {
+    id: "admin",
+    titleKey: "settings.perms.group.admin",
+    descKey: "settings.perms.group.admin.desc",
+    pages: ["/admin/users", "/admin/offices", "/admin/categories", "/admin/audit"],
+  },
+  {
+    id: "support",
+    titleKey: "settings.perms.group.support",
+    descKey: "settings.perms.group.support.desc",
+    pages: ["/support"],
+  },
 ];
 
 interface SystemSettings {
@@ -130,6 +168,7 @@ export default function GlobalSettingsPage() {
 
   const [activeTab, setActiveTabState] = useState<Tab>("general");
   const [appConfig, setAppConfig] = useState<AppConfig>(() => normalizeAppConfig(null));
+  const [selectedRole, setSelectedRole] = useState<string>(ROLES[0].key);
 
   const setActiveTab = useCallback((tab: Tab) => {
     setActiveTabState(tab);
@@ -285,6 +324,13 @@ export default function GlobalSettingsPage() {
       </div>
     );
   if (!data) return <div className="p-8 text-center text-red-500 font-bold">{error}</div>;
+
+  // Derived values for the permissions tab
+  const selectedRoleDef = ROLES.find((r) => r.key === selectedRole) ?? ROLES[0];
+  const selectedRoleLabel = t(selectedRoleDef.labelKey) || selectedRoleDef.label;
+  const visiblePagesCount = PAGES.filter(
+    (p) => data.pagePermissions?.[selectedRole]?.[p.key] === true,
+  ).length;
 
   return (
     <div className="w-full max-w-[1600px] mx-auto p-3 sm:p-5 md:p-8 space-y-4 sm:space-y-6 pb-12">
@@ -533,63 +579,119 @@ export default function GlobalSettingsPage() {
               {activeTab === "permissions" && (
                 <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
                   <SectionHeader
-                    title="Role Access Matrix"
-                    desc="Select which modules appear in the navigation bar for each role. Administrators always have full access."
+                    title={t("settings.perms.title")}
+                    desc={t("settings.perms.desc")}
                   />
-                  <div className="overflow-x-auto rounded-xl border border-border">
-                    <table className="w-full text-left border-collapse min-w-[600px]">
-                      <thead>
-                        <tr className="bg-app-soft/50 border-b border-border">
-                          <th className="p-4 text-xs font-bold uppercase tracking-wider text-muted sticky left-0 bg-panel z-10">
-                            Role
-                          </th>
-                          {PAGES.map((p) => (
-                            <th
-                              key={p.key}
-                              className="p-4 text-xs font-bold uppercase tracking-wider text-muted text-center"
-                            >
-                              {p.label}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border bg-panel">
-                        {ROLES.map((role) => (
-                          <tr key={role.key} className="hover:bg-panel-hover transition-colors">
-                            <td className="p-4 text-sm font-bold text-primary sticky left-0 bg-panel">
-                              <div>{role.label}</div>
-                              <div className="mt-1 flex gap-3 text-[10px] font-bold uppercase tracking-wider">
-                                <button
-                                  type="button"
-                                  onClick={() => setRoleAll(role.key, true)}
-                                  className="text-accent hover:underline"
-                                >
-                                  {t("hub.perm.all")}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setRoleAll(role.key, false)}
-                                  className="text-muted hover:underline"
-                                >
-                                  {t("hub.perm.none")}
-                                </button>
-                              </div>
-                            </td>
-                            {PAGES.map((page) => (
-                              <td key={page.key} className="p-4 text-center">
-                                <input
-                                  type="checkbox"
-                                  checked={data.pagePermissions?.[role.key]?.[page.key] || false}
-                                  onChange={() => handleTogglePermission(role.key, page.key)}
-                                  className="w-5 h-5 accent-accent rounded cursor-pointer"
-                                />
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+
+                  <div
+                    className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+                    role="tablist"
+                    aria-label={t("settings.perms.roleTabsLabel")}
+                  >
+                    {ROLES.map((r) => {
+                      const active = selectedRole === r.key;
+                      return (
+                        <button
+                          key={r.key}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setSelectedRole(r.key)}
+                          className={`shrink-0 rounded-full border px-4 py-2 text-sm font-bold whitespace-nowrap transition ${
+                            active
+                              ? "border-accent bg-accent text-accent-text"
+                              : "border-border bg-app text-secondary hover:text-primary"
+                          }`}
+                        >
+                          {t(r.labelKey) || r.label}
+                        </button>
+                      );
+                    })}
                   </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-app px-4 py-3">
+                    <div className="flex items-center gap-2 text-sm text-secondary">
+                      <Info size={14} className="shrink-0 text-accent" />
+                      <span>
+                        {t("settings.perms.summary", {
+                          role: selectedRoleLabel,
+                          count: visiblePagesCount,
+                          total: PAGES.length,
+                        })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRoleAll(selectedRole, true)}
+                        className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-app"
+                      >
+                        {t("settings.perms.enableAll")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRoleAll(selectedRole, false)}
+                        className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs font-bold text-secondary transition hover:bg-app hover:text-primary"
+                      >
+                        {t("settings.perms.disableAll")}
+                      </button>
+                    </div>
+                  </div>
+
+                  {PAGE_GROUPS.map((group) => {
+                    const groupPages = group.pages
+                      .map((key) => PAGES.find((p) => p.key === key))
+                      .filter(Boolean) as PageDef[];
+                    if (groupPages.length === 0) return null;
+
+                    return (
+                      <div key={group.id} className="space-y-3">
+                        <div className="pt-2">
+                          <div className="text-sm font-bold text-accent">{t(group.titleKey)}</div>
+                          <div className="mt-0.5 text-xs text-secondary">
+                            {t(group.descKey)}
+                          </div>
+                        </div>
+                        <div className="grid gap-3 lg:grid-cols-2">
+                          {groupPages.map((page) => {
+                            const on = data.pagePermissions?.[selectedRole]?.[page.key] === true;
+                            const Icon = page.icon;
+                            const pageLabel = t(page.labelKey) || page.label;
+                            return (
+                              <div
+                                key={page.key}
+                                className={`flex items-center justify-between gap-3 rounded-xl border p-3 transition ${
+                                  on ? "border-accent/50 bg-accent/5" : "border-border bg-app"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <Icon size={16} className="shrink-0 text-muted" />
+                                    <span className="text-sm font-bold text-primary">
+                                      {pageLabel}
+                                    </span>
+                                  </div>
+                                  <div className="mt-0.5 font-mono text-[11px] text-muted">
+                                    {page.key}
+                                  </div>
+                                  <div className="mt-1 text-xs text-secondary">
+                                    {on
+                                      ? t("settings.perms.canSee", { role: selectedRoleLabel })
+                                      : t("settings.perms.cannotSee", { role: selectedRoleLabel })}
+                                  </div>
+                                </div>
+                                <Switch
+                                  on={on}
+                                  label={`${selectedRoleLabel}: ${pageLabel}`}
+                                  onChange={() => handleTogglePermission(selectedRole, page.key)}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -767,5 +869,37 @@ function ToggleGroup({
         />
       </button>
     </div>
+  );
+}
+
+function Switch({
+  on,
+  disabled,
+  onChange,
+  label,
+}: {
+  on: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`relative h-7 w-12 shrink-0 rounded-full border transition disabled:opacity-50 ${
+        on ? "bg-accent border-accent" : "bg-app border-border"
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 h-5 w-5 rounded-full transition-all ${
+          on ? "left-[1.5rem] bg-accent-text" : "left-0.5 bg-muted"
+        }`}
+      />
+    </button>
   );
 }

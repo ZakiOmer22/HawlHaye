@@ -23,6 +23,8 @@ import { ExportsTab } from "./ExportsTab";
 import { SecurityCheckTab } from "./SecurityCheckTab";
 import { BackupsTab } from "./BackupsTab";
 import { PlanTab, ProviderTab, RoleNamesTab } from "./SaasTabs";
+import { AccessTab } from "./AccessTab";
+import { OpsTab } from "./OpsTab";
 
 type Tab =
   | "general"
@@ -35,6 +37,8 @@ type Tab =
   | "backups"
   | "plans"
   | "roles"
+  | "access"
+  | "ops"
   | "provider";
 const TAB_IDS: readonly Tab[] = [
   "general",
@@ -47,6 +51,8 @@ const TAB_IDS: readonly Tab[] = [
   "backups",
   "plans",
   "roles",
+  "access",
+  "ops",
   "provider",
 ];
 
@@ -164,8 +170,12 @@ export function SettingsScreen() {
     { id: "backups", label: t("hub.tab.backups"), icon: "cloud-upload-outline" },
     { id: "plans", label: t("hub.tab.plans"), icon: "card-outline" },
     { id: "roles", label: "Role names", icon: "ribbon-outline" },
+    { id: "access", label: "Roles & Features", icon: "options-outline" },
     ...(user?.isProvider
-      ? [{ id: "provider" as Tab, label: "Customers", icon: "people-outline" as const }]
+      ? [
+          { id: "provider" as Tab, label: "Customers", icon: "people-outline" as const },
+          { id: "ops" as Tab, label: "Operations", icon: "pulse-outline" as const },
+        ]
       : []),
   ];
   const isFormTab =
@@ -173,6 +183,8 @@ export function SettingsScreen() {
     activeTab !== "backups" &&
     activeTab !== "plans" &&
     activeTab !== "roles" &&
+    activeTab !== "access" &&
+    activeTab !== "ops" &&
     activeTab !== "provider";
 
   const header = (
@@ -289,6 +301,8 @@ export function SettingsScreen() {
             {activeTab === "security_check" ? <SecurityCheckTab /> : null}
             {activeTab === "backups" ? <BackupsTab /> : null}
             {activeTab === "roles" ? <RoleNamesTab /> : null}
+            {activeTab === "access" ? <AccessTab /> : null}
+            {activeTab === "ops" && user?.isProvider ? <OpsTab /> : null}
             {activeTab === "provider" && user?.isProvider ? <ProviderTab /> : null}
           </View>
 

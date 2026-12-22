@@ -21,6 +21,7 @@ const ROLE_KEY: Record<string, TranslationKey> = {
   LABS_COORDINATOR: "role.labsCoordinator",
   ADMINISTRATOR: "role.administrator",
   LAB_TECHNICIAN: "role.labTechnician",
+  OFFICE_ADMIN: "role.officeAdmin",
 };
 
 const LEADERSHIP = new Set([

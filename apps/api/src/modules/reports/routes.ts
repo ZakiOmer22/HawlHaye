@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requireFeature, requirePermission } from "../../middleware/rbac";
 import { taskScopeFor } from "../tasks/service";
 import { getUptimeReport } from "./uptime";
 import { getSystemSettings } from "../../middleware/settings";
@@ -11,9 +11,7 @@ import { parseAppConfig } from "../../lib/app-config";
 
 export const reportsRouter = Router();
 reportsRouter.use(requireAuth);
-reportsRouter.use(
-  requireRole("DEAN", "DEPUTY", "ADMINISTRATOR", "FACULTY_COORDINATOR", "LABS_COORDINATOR"),
-);
+reportsRouter.use(requireFeature("reports"), requirePermission("reports.view"));
 
 const filterSchema = z.object({
   from: z
@@ -236,7 +234,7 @@ reportsRouter.get(
 
 reportsRouter.get(
   "/system",
-  requireRole("DEAN", "DEPUTY", "ADMINISTRATOR"),
+  requirePermission("reports.leadership"),
   asyncHandler(async (_req, res) => {
     const now = new Date();
     const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -286,7 +284,7 @@ reportsRouter.get(
 // Look and organization name used by Excel exports (any role that can open the dashboard).
 reportsRouter.get(
   "/export-style",
-  requireRole("ADMINISTRATOR", "DEAN", "DEPUTY", "FACULTY_COORDINATOR", "LABS_COORDINATOR"),
+  requirePermission("reports.detail"),
   asyncHandler(async (_req, res) => {
     const settings = await getSystemSettings();
     const cfg = parseAppConfig(settings?.appConfig);
@@ -299,14 +297,10 @@ reportsRouter.get(
   }),
 );
 
-reportsRouter.get(
-  "/uptime",
-  requireRole("ADMINISTRATOR", "DEAN", "DEPUTY"),
-  async (_req, res, next) => {
-    try {
-      res.json({ data: await getUptimeReport() });
-    } catch (e) {
-      next(e);
-    }
-  },
-);
+reportsRouter.get("/uptime", requirePermission("reports.full"), async (_req, res, next) => {
+  try {
+    res.json({ data: await getUptimeReport() });
+  } catch (e) {
+    next(e);
+  }
+});

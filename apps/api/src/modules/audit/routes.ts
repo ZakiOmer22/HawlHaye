@@ -3,12 +3,12 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requireFeature, requirePermission } from "../../middleware/rbac";
 import { verifyAuditChain, reanchorAuditChain } from "../../lib/audit";
 
 export const auditRouter = Router();
 auditRouter.use(requireAuth);
-auditRouter.use(requireRole("ADMINISTRATOR", "DEAN", "DEPUTY"));
+auditRouter.use(requireFeature("audit"), requirePermission("audit.view"));
 
 const listSchema = z.object({
   take: z.coerce.number().int().min(1).max(200).default(50),
@@ -93,7 +93,7 @@ auditRouter.get(
 
 auditRouter.post(
   "/reanchor",
-  requireRole("ADMINISTRATOR"),
+  requirePermission("audit.verify"),
   asyncHandler(async (req, res) => {
     const note = z.object({ note: z.string().trim().min(10).max(500) }).parse(req.body).note;
     const result = await reanchorAuditChain(req.user!.id, note, req);

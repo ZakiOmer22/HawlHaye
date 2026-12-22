@@ -3,7 +3,7 @@ import { createOfficeSchema } from "@hawl/shared";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requirePermission } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
 import { requireOrgId } from "../../lib/tenant";
 import { assertOfficeSlot } from "../../lib/plans";
@@ -35,7 +35,7 @@ officesRouter.get(
 
 officesRouter.post(
   "/",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("offices.manage"),
   asyncHandler(async (req, res) => {
     const input = createOfficeSchema.parse(req.body);
     await assertOfficeSlot(requireOrgId());
@@ -48,7 +48,7 @@ const updateOfficeSchema = createOfficeSchema.partial();
 
 officesRouter.patch(
   "/:id",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("offices.manage"),
   asyncHandler(async (req, res) => {
     const input = updateOfficeSchema.parse(req.body);
     const office = await prisma.office.update({
@@ -61,7 +61,7 @@ officesRouter.patch(
 
 officesRouter.post(
   "/:id/deactivate",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("offices.manage"),
   asyncHandler(async (req, res) => {
     const office = await prisma.office.update({
       where: { id: req.params.id },

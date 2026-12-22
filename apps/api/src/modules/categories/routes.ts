@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requirePermission } from "../../middleware/rbac";
 import { requireOrgId } from "../../lib/tenant";
 
 export const categoriesRouter = Router();
@@ -32,7 +32,7 @@ categoriesRouter.get(
 
 categoriesRouter.post(
   "/",
-  requireRole("ADMINISTRATOR", "DEAN", "FACULTY_COORDINATOR", "LABS_COORDINATOR"),
+  requirePermission("categories.manage"),
   asyncHandler(async (req, res) => {
     const input = createCategorySchema.parse(req.body);
     const category = await prisma.category.create({ data: { ...input, orgId: requireOrgId() } });
@@ -42,7 +42,7 @@ categoriesRouter.post(
 
 categoriesRouter.patch(
   "/:id",
-  requireRole("ADMINISTRATOR", "DEAN", "FACULTY_COORDINATOR", "LABS_COORDINATOR"),
+  requirePermission("categories.manage"),
   asyncHandler(async (req, res) => {
     const input = createCategorySchema.partial().parse(req.body);
     const category = await prisma.category.update({
@@ -55,7 +55,7 @@ categoriesRouter.patch(
 
 categoriesRouter.post(
   "/:id/deactivate",
-  requireRole("ADMINISTRATOR", "DEAN"),
+  requirePermission("categories.archive"),
   asyncHandler(async (req, res) => {
     const category = await prisma.category.update({
       where: { id: req.params.id },

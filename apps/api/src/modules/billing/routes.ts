@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prismaUnscoped } from "../../lib/prisma";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requirePermission } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
 import { env } from "../../config/env";
 import { PLAN_LIMITS } from "../../lib/plans";
@@ -17,7 +17,7 @@ import { logger } from "../../lib/logger";
 
 /** Subscription payments by the organisation's own administrator. */
 export const billingRouter = Router();
-billingRouter.use(requireAuth, requireRole("ADMINISTRATOR"));
+billingRouter.use(requireAuth, requirePermission("billing.manage"));
 
 const payLimiter = makeLimiter({
   windowMs: 15 * 60_000,

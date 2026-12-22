@@ -20,6 +20,8 @@ import { providerRouter } from "./provider/routes";
 import { accessRouter, workspaceRouter } from "./access/routes";
 import { billingRouter, webhooksRouter } from "./billing/routes";
 import { dailyReportsRouter } from "./daily-reports/routes";
+import { opsRouter, updatesRouter } from "./admin/ops.routes";
+import { accessConfigRouter } from "./admin/access.routes";
 
 export function registerModules(app: Express): void {
   app.use("/.well-known", wellKnownRouter);
@@ -41,6 +43,9 @@ export function registerModules(app: Express): void {
   app.use("/api/v1/admin/settings", settingsRouter);
   app.use("/api/v1/admin/security", securityRouter);
   app.use("/api/v1/daily-reports", dailyReportsRouter);
+  app.use("/api/v1/admin/access", accessConfigRouter);
+  app.use("/api/v1/admin/ops", opsRouter);
+  app.use("/api/v1/updates", updatesRouter);
   app.use("/api/v1/org", orgRouter);
   app.use("/api/v1/org/billing", billingRouter);
   app.use("/api/v1/access-requests", accessRouter);
