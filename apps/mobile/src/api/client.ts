@@ -148,27 +148,43 @@ export async function request<T = unknown>(path: string, opts: Opts = {}): Promi
   const csrf = jar["csrf"] ?? csrfToken;
   if (MUTATING.has(method) && csrf) headers["X-CSRF-Token"] = csrf;
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 20_000);
-
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}/api/v1${path}`, {
-      method,
-      headers,
-      body,
-      credentials: "omit",
-      signal: ctrl.signal,
-    });
-  } catch (e) {
-    const aborted = e instanceof Error && e.name === "AbortError";
+  // One retry on a dropped connection. Uploads are the usual victim: a hosting plan that was asleep, or an
+  // idle keep-alive socket the server already closed, makes the first attempt fail before any byte is
+  // answered. A timeout is NOT retried (the server may have received it).
+  const attempts = opts.form || method === "GET" ? 2 : 1;
+  let res: Response | undefined;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? (opts.form ? 60_000 : 20_000));
+    try {
+      res = await fetch(`${API_URL}/api/v1${path}`, {
+        method,
+        headers,
+        body,
+        credentials: "omit",
+        signal: ctrl.signal,
+      });
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (e instanceof Error && e.name === "AbortError") break;
+      if (attempt + 1 < attempts) await new Promise((r) => setTimeout(r, 1500));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (!res) {
+    const aborted = lastErr instanceof Error && lastErr.name === "AbortError";
     throw new ApiError(
       0,
-      aborted ? "Request timed out" : "Network error. Check your connection.",
+      aborted
+        ? "Request timed out"
+        : opts.form
+          ? "The upload did not reach the server. Check your connection, then try again (or try a smaller file)."
+          : "Network error. Check your connection.",
       "network",
     );
-  } finally {
-    clearTimeout(timer);
   }
 
   storeCookies(res);

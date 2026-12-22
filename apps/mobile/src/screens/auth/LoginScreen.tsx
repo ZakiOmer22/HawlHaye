@@ -22,6 +22,7 @@ const DEMO_ACCOUNTS = [
   { label: "Deputy", email: "deputy@mail.com", tone: "amber" },
   { label: "Faculty", email: "faculty@mail.com", tone: "blue" },
   { label: "Labs", email: "labs@mail.com", tone: "violet" },
+  { label: "Office", email: "office@mail.com", tone: "amber" },
   { label: "Tech", email: "tech@mail.com", tone: "emerald" },
 ] as const;
 

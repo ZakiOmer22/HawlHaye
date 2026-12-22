@@ -23,6 +23,7 @@ enum Role {
   LABS_COORDINATOR
   ADMINISTRATOR
   LAB_TECHNICIAN
+  OFFICE_ADMIN
 }
 
 enum TaskStatus {
@@ -109,6 +110,8 @@ model Organization {
   storageAddonMb  Int       @default(0)
   /// Optional per-org display names for the fixed system roles, e.g. {"DEAN":"Managing Director"}.
   roleLabels      Json?
+  /// Per-org access config: {overrides:{ROLE:{perm:bool}}, features:{key:bool}}. See packages/shared/src/permissions.ts.
+  access          Json?
   /// Subscription is paid through this instant (null = never billed, e.g. the vendor's own org).
   paidUntil       DateTime?
   suspendedReason String?
@@ -773,4 +776,22 @@ model Payment {
   @@index([orgId])
   @@index([externalRef])
   @@map("payments")
+}
+
+/// Small, staged platform updates ("patches") published by the vendor organisation.
+/// stage: DRAFT (vendor only) -> SANDBOX (vendor org only, for testing) -> LIVE (every organisation).
+model PlatformUpdate {
+  id          String    @id @default(cuid())
+  version     String
+  title       String
+  body        String    @db.Text
+  kind        String    @default("patch") // patch | feature | maintenance | security
+  stage       String    @default("DRAFT")
+  publishedAt DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([stage, publishedAt])
+  @@map("platform_updates")
 }

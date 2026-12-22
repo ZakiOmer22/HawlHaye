@@ -52,6 +52,7 @@ export const en = {
   "role.labsCoordinator": "Labs Coordinator",
   "role.administrator": "Administrator",
   "role.labTechnician": "Lab Technician",
+  "role.officeAdmin": "Office Admin",
 
   "status.unassigned": "Unassigned",
   "status.assigned": "Assigned",

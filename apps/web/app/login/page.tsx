@@ -38,6 +38,11 @@ const DEMO_ACCOUNTS = SHOW_DEMO_ACCOUNTS
         color: "bg-violet-500/10 text-violet-400 border-violet-500/20 hover:bg-violet-500/20",
       },
       {
+        label: "Office",
+        email: "office@mail.com",
+        color: "bg-orange-500/10 text-orange-400 border-orange-500/20 hover:bg-orange-500/20",
+      },
+      {
         label: "Tech",
         email: "tech@mail.com",
         color: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20",

@@ -3,7 +3,9 @@ import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import { makeLimiter } from "../../lib/rate-limit";
 import { passwordConfirmLimiter, authLimiter } from "../../middleware/rateLimiter";
-import { loginSchema } from "@hawl/shared";
+import { loginSchema, permissionsFor, featureOn, FEATURE_KEYS } from "@hawl/shared";
+import type { Role } from "@hawl/shared";
+import { getAccess } from "../../lib/access";
 import { z } from "zod";
 import { prisma, prismaUnscoped } from "../../lib/prisma";
 import { PROVIDER_ORG_ID } from "../../lib/plans";
@@ -131,6 +133,19 @@ const DEFAULT_MATRIX = {
     "/dashboard": true,
     "/reports": false,
     "/admin/users": false,
+    "/admin/offices": false,
+    "/admin/categories": false,
+    "/admin/audit": false,
+    "/support": true,
+  },
+  OFFICE_ADMIN: {
+    "/board": true,
+    "/my-tasks": true,
+    "/delegations": false,
+    "/review": false,
+    "/dashboard": false,
+    "/reports": false,
+    "/admin/users": true,
     "/admin/offices": false,
     "/admin/categories": false,
     "/admin/audit": false,
@@ -285,7 +300,8 @@ authRouter.post(
           id: true,
           status: true,
           paidUntil: true,
-          parent: { select: { id: true, status: true, paidUntil: true } },
+          access: true,
+          parent: { select: { id: true, status: true, paidUntil: true, access: true } },
         },
       });
       const isProvider = user.orgId === PROVIDER_ORG_ID && user.role === "ADMINISTRATOR";
@@ -677,6 +693,26 @@ authRouter.post(
 
 // ── ME ──────────────────────────────────────────────────────
 
+// Lock screen: re-check the signed-in person's password without creating a new session.
+authRouter.post(
+  "/unlock",
+  requireAuth,
+  loginLimiter,
+  asyncHandler(async (req, res) => {
+    const { password } = z
+      .object({ password: z.string().min(1).max(200) })
+      .strict()
+      .parse(req.body);
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { passwordHash: true },
+    });
+    const ok = user?.passwordHash ? await verifyPassword(user.passwordHash, password) : false;
+    if (!ok) throw new HttpError(401, "Wrong password", "invalid_credentials");
+    res.json({ data: { ok: true } });
+  }),
+);
+
 authRouter.get(
   "/me",
   requireAuth,
@@ -725,6 +761,7 @@ authRouter.get(
 
     const twoFAStatus = compute2FAStatus(user);
     const settings = await getSystemSettings(req.user!.orgId);
+    const access = await getAccess(req.user!.orgId);
     const org = await prismaUnscoped.organization.findUnique({
       where: { id: req.user!.orgId },
       select: {
@@ -755,6 +792,8 @@ authRouter.get(
         impersonatedBy,
         twoFAStatus,
         permissions: permissionMapFor(settings, user.role),
+        can: permissionsFor(user.role as Role, access.overrides),
+        features: Object.fromEntries(FEATURE_KEYS.map((k) => [k, featureOn(access.features, k)])),
         branding: brandingOf(settings),
       },
     });

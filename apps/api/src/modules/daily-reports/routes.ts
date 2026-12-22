@@ -7,16 +7,18 @@ import { prisma } from "../../lib/prisma";
 import { writeAudit } from "../../lib/audit";
 import { asyncHandler } from "../../middleware/async";
 import { requireAuth } from "../../middleware/auth";
-import { requireRole } from "../../middleware/rbac";
+import { requireFeature, requirePermission } from "../../middleware/rbac";
 import { HttpError } from "../../middleware/errors";
 import { requireOrgId } from "../../lib/tenant";
 
 export const dailyReportsRouter = Router();
-dailyReportsRouter.use(requireAuth);
+dailyReportsRouter.use(requireAuth, requireFeature("dailyReports"));
 
 const TZ = "Africa/Mogadishu"; // UTC+3 year-round, same as Hargeisa
 const UTC_OFFSET_HOURS = 3;
 const DUE_HOUR_LOCAL = 19;
+
+/** Roles expected to file the daily report (who the Dean's status screen lists). */
 const SUBMITTERS = ["FACULTY_COORDINATOR", "LABS_COORDINATOR"] as const;
 
 /** YYYY-MM-DD for the given instant in Hargeisa time. */
@@ -48,7 +50,7 @@ function validDate(s: unknown): s is string {
 // My report for today + recent history
 dailyReportsRouter.get(
   "/me",
-  requireRole(...SUBMITTERS),
+  requirePermission("dailyreports.submit"),
   asyncHandler(async (req, res) => {
     const today = localDate(new Date());
     const history = await prisma.dailyReport.findMany({
@@ -71,7 +73,7 @@ dailyReportsRouter.get(
 // Create / update today's report (editable until the day ends; edits after 19:00 stay flagged late)
 dailyReportsRouter.put(
   "/me",
-  requireRole(...SUBMITTERS),
+  requirePermission("dailyreports.submit"),
   asyncHandler(async (req, res) => {
     const input = dailyReportSchema.parse(req.body);
     const now = new Date();
@@ -112,7 +114,7 @@ dailyReportsRouter.put(
 // Dean / Deputy: status of every coordinator for a given day (default today)
 dailyReportsRouter.get(
   "/",
-  requireRole("DEAN", "DEPUTY"),
+  requirePermission("dailyreports.review"),
   asyncHandler(async (req, res) => {
     const date = req.query.date === undefined ? localDate(new Date()) : req.query.date;
     if (!validDate(date)) throw new HttpError(400, "date must be YYYY-MM-DD", "invalid_request");

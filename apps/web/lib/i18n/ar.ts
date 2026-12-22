@@ -33,6 +33,11 @@ export const ar: Record<TranslationKey, string> = {
   "nav.dashboard": "لوحة التحكم",
   "nav.reports": "التحليلات",
   "nav.users": "المستخدمون",
+  "nav.ops": "العمليات",
+  "nav.helpCenter": "مركز المساعدة",
+  "nav.updates": "الجديد",
+  "nav.megaMenu": "الإدارة",
+  "nav.access": "الأدوار والميزات",
   "nav.offices": "المكاتب",
   "nav.categories": "الفئات",
   "nav.help": "مساعدة",
@@ -54,6 +59,7 @@ export const ar: Record<TranslationKey, string> = {
   "role.labsCoordinator": "منسق المختبرات",
   "role.administrator": "المسؤول",
   "role.labTechnician": "فني المختبر",
+  "role.officeAdmin": "مسؤول المكتب",
 
   "status.unassigned": "غير مسندة",
   "status.assigned": "مسندة",
@@ -1299,4 +1305,147 @@ export const ar: Record<TranslationKey, string> = {
   "org.switch.home": "مؤسستي",
   "org.switch.error": "تعذّر تبديل المؤسسة",
   "org.switch.need2fa": "فعّل المصادقة الثنائية أو مفتاح المرور لتبديل المؤسسات.",
+
+    // ── Access control (Roles & Features) ─────────────────────
+  "access.eyebrow": "التحكم في الوصول",
+  "access.title": "الأدوار والميزات",
+  "access.subtitle":
+    "يتم التحكم هنا في شيئين: وحدات النظام (ما إذا كانت الميزة متاحة أصلاً في مؤسستك) وصلاحيات الأدوار (أي شخص من دور معين يمكنه استخدام كل إجراء). تسري التغييرات فوراً وتُسجَّل في سجل التدقيق.",
+  "access.reset": "إعادة الضبط إلى الإعدادات الافتراضية",
+  "access.reset.confirm": "إعادة ضبط كل دور وميزة إلى الإعدادات الافتراضية؟",
+  "access.error.load": "تعذّر تحميل إعدادات الوصول.",
+  "access.error.save": "تعذّر حفظ التغيير.",
+
+  "access.modules.title": "وحدات النظام",
+  "access.modules.desc":
+    "إيقاف تشغيل وحدة يخفي صفحاتها ويحظر واجهة برمجة التطبيقات الخاصة بها لكل الأدوار في مؤسستك — بما في ذلك المسؤولون. استخدم هذا فقط عندما تريد إيقاف تشغيل جزء كامل من المنتج (مثل أثناء الطرح). تشغيل = جعلها متاحة لكل دور لديه الصلاحيات المطابقة أدناه.",
+  "access.modules.on": "مرئي للأدوار التي لديها الصلاحية أدناه.",
+  "access.modules.off": "مخفي للجميع في هذه المؤسسة.",
+
+  "access.roles.title": "ما يمكن لكل دور فعله",
+  "access.roles.desc":
+    "اختر دوراً أولاً، ثم بدّل الإجراءات الفردية. يوضح كل صف بالضبط ما يُسمح به باللغة الواضحة، والرمز الصغير تحته هو مفتاح الصلاحية (مفيد عند مراجعة سجل التدقيق أو خطأ API).",
+  "access.roles.summary.changed":
+    "{role} يمكنه القيام بـ {count} من {total} إجراء · {changed} تم تغييره من الافتراضي.",
+  "access.roles.summary.default":
+    "{role} يمكنه القيام بـ {count} من {total} إجراء · يستخدم الإعدادات الافتراضية.",
+  "access.roles.changed": "تم تغييره من الافتراضي",
+  "access.roles.locked": "دائماً على للمسؤول الرئيسي",
+  "access.roles.can": "{role} يمكنه فعل ذلك.",
+  "access.roles.cannot": "{role} لا يمكنه فعل ذلك.",
+
+  "access.feature.tasks": "لوحة المهام",
+  "access.feature.reports": "التقارير والتصديرات",
+  "access.feature.dailyReports": "التقارير اليومية",
+  "access.feature.tickets": "تذاكر الدعم",
+  "access.feature.audit": "سجل التدقيق",
+
+  "access.group.people": "الأشخاص",
+  "access.group.people.desc":
+    "من يمكنه تسجيل الدخول، وما يمكنه رؤيته، وكيف تُدار حساباته.",
+  "access.group.offices": "المكاتب والفئات",
+  "access.group.offices.desc":
+    "الهيكل التنظيمي المستخدم لتصفية المهام والتقارير وتعيينات المستخدمين.",
+  "access.group.categories": "الفئات",
+  "access.group.categories.desc": "الفئات المرمزة بالألوان المستخدمة لتصنيف المهام.",
+  "access.group.tasks": "المهام",
+  "access.group.tasks.desc": "إنشاء المهام وتحريرها وتعيينها على اللوحة.",
+  "access.group.reports": "التقارير",
+  "access.group.reports.desc":
+    "التقارير اليومية وملخصات القيادة والتقارير القابلة للتصدير.",
+  "access.group.system": "النظام",
+  "access.group.system.desc":
+    "سجل التدقيق وإعدادات المؤسسة والفوترة والتحكم في الوصول.",
+
+  "access.perm.users.list": "عرض قائمة الأشخاص",
+  "access.perm.users.invite": "دعوة الأشخاص وإدارة الدعوات",
+  "access.perm.users.edit": "تحرير شخص (الاسم، الدور، المكتب)",
+  "access.perm.users.deactivate": "تعطيل الأشخاص وإعادة تفعيلهم",
+  "access.perm.users.unlock": "فتح الحسابات المقفلة",
+  "access.perm.users.hierarchy": "تحديد من يتبع من",
+  "access.perm.users.resetlink": "إنشاء روابط إعادة تعيين كلمة المرور",
+  "access.perm.offices.manage": "إنشاء المكاتب وتحريرها",
+  "access.perm.categories.manage": "إنشاء الفئات وتحريرها",
+  "access.perm.categories.archive": "أرشفة الفئات",
+  "access.perm.tasks.create": "إنشاء المهام",
+  "access.perm.tasks.edit": "تحرير تفاصيل المهمة",
+  "access.perm.tasks.assign": "تعيين المهام",
+  "access.perm.tasks.delete": "حذف المهام",
+  "access.perm.dailyreports.submit": "تقديم التقرير اليومي",
+  "access.perm.dailyreports.review": "رؤية جميع التقارير اليومية",
+  "access.perm.reports.view": "فتح التقارير",
+  "access.perm.reports.detail": "تقارير مفصلة وتصديرات",
+  "access.perm.reports.leadership": "ملخص القيادة",
+  "access.perm.reports.full": "تقرير على مستوى المؤسسة",
+  "access.perm.audit.view": "عرض سجل التدقيق",
+  "access.perm.audit.verify": "التحقق من سلامة سجل التدقيق",
+  "access.perm.org.manage": "إعدادات المؤسسة",
+  "access.perm.billing.manage": "الخطة والفوترة",
+  "access.perm.access.manage": "تغيير الأدوار والميزات",
+    // ── Reporting Lines ───────────────────────────────────────
+  "reporting.eyebrow": "الإدارة",
+  "reporting.title": "خطوط الإبلاغ",
+  "reporting.subtitle":
+    "يرى المنسقون مهام الأشخاص الذين يرفعون إليهم. اضبط الخطوط من هنا.",
+  "reporting.stats.technicians": "الفنيون",
+  "reporting.stats.coordinators": "المنسقون",
+  "reporting.stats.admins": "المسؤولون",
+  "reporting.stats.total": "إجمالي الموظفين",
+  "reporting.stats.unassigned": "{count} غير معيَّن",
+  "reporting.section.technicians.title": "الفنيون",
+  "reporting.section.technicians.desc":
+    "من يرفع إليه كل فني. يستطيع المنسقون رؤية ومراجعة مهام الأشخاص الذين تحتهم.",
+  "reporting.section.technicians.empty": "لا يوجد فنيون بعد.",
+  "reporting.section.admins.title": "المسؤولون",
+  "reporting.section.admins.desc":
+    "المنسقون الذين يعمل معهم كل مسؤول. سيرون عمل أولئك المنسقين في لوحاتهم وتقاريرهم.",
+  "reporting.section.admins.empty": "لا يوجد مسؤولون بعد.",
+  "reporting.select.ariaLabel": "المشرف على {name}",
+  "reporting.select.noSupervisor": "بدون مشرف",
+  "reporting.reportsTo": "يرفع إلى",
+  "reporting.worksFor": "يعمل لصالح",
+  "reporting.unassigned": "غير معيَّن",
+  "reporting.noCoordinators.title": "لا يوجد منسقون بعد",
+  "reporting.noCoordinators.desc":
+    "أضف منسق كلية أو منسق مختبرات واحداً على الأقل قبل تعيين المشرفين.",
+  "reporting.noCoordinators.short": "لا يوجد منسقون للربط بهم بعد.",
+  "reporting.badge.faculty": "منسق كلية",
+  "reporting.badge.labs": "منسق مختبرات",
+  "reporting.legend.title": "كيف تعمل خطوط الإبلاغ",
+  "reporting.legend.desc":
+    "مشرف الفني يتحكم بمن يرى مهامه ويراجع عمله. روابط المسؤول بالمنسقين تحدد عمل من يرى في لوحاته.",
+  "reporting.legend.technician.role": "فني",
+  "reporting.legend.technician": "يشرف عليه منسق يراجع عمله.",
+  "reporting.legend.coordinator.role": "منسق",
+  "reporting.legend.coordinator":
+    "يرى مهام كل من يرفع إليه ومن يرتبط به.",
+  "reporting.legend.admin.role": "مسؤول",
+  "reporting.legend.admin":
+    "يرتبط بالمنسقين الذين يدير عملهم في لوحاته وتقاريره.",
+  "reporting.error.load": "تعذّر تحميل المستخدمين.",
+  "reporting.error.forbidden":
+    "فقط العميد أو النائب أو مسؤول النظام يستطيع تعيين خطوط الإبلاغ.",
+  "reporting.error.save": "تعذّر الحفظ. يرجى المحاولة مرة أخرى.",
+  "reporting.success.saved": "تم الحفظ.",
+
+    // ── Settings · Role permissions ───────────────────────────
+  "settings.perms.title": "وصول الأدوار",
+  "settings.perms.desc":
+    "اختر الصفحات التي تظهر في شريط التنقل لكل دور. المسؤولون لديهم دائماً وصول كامل.",
+  "settings.perms.roleTabsLabel": "الدور",
+  "settings.perms.summary": "{role} يمكنه رؤية {count} من {total} صفحات.",
+  "settings.perms.enableAll": "تمكين الكل",
+  "settings.perms.disableAll": "تعطيل الكل",
+  "settings.perms.canSee": "{role} يمكنه رؤية هذه الصفحة.",
+  "settings.perms.cannotSee": "{role} لا يمكنه رؤية هذه الصفحة.",
+  "settings.perms.group.workspace": "مساحة العمل",
+  "settings.perms.group.workspace.desc":
+    "الصفحات اليومية: لوحة المهام، القائمة الشخصية، قائمة المراجعة، ولوحة التحكم.",
+  "settings.perms.group.reports": "التقارير",
+  "settings.perms.group.reports.desc": "لوحات التحليلات والتقارير القابلة للتصدير.",
+  "settings.perms.group.admin": "الإدارة",
+  "settings.perms.group.admin.desc":
+    "إدارة الأشخاص والمكاتب والفئات وسجل التدقيق.",
+  "settings.perms.group.support": "الدعم",
+  "settings.perms.group.support.desc": "مركز تذاكر الدعم.",
 };

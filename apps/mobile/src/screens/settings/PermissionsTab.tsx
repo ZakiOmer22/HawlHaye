@@ -26,6 +26,7 @@ export const ROLES = [
   { key: "FACULTY_COORDINATOR", label: "Faculty Coord." },
   { key: "LABS_COORDINATOR", label: "Labs Coord." },
   { key: "LAB_TECHNICIAN", label: "Lab Technician" },
+  { key: "OFFICE_ADMIN", label: "Office Admin" },
 ];
 
 function Check({ on, onPress, label }: { on: boolean; onPress: () => void; label: string }) {

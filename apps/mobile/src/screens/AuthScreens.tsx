@@ -84,6 +84,13 @@ const DEMO_ACCOUNTS = [
     border: "rgba(139,92,246,0.2)",
   },
   {
+    label: "Office",
+    email: "office@mail.com",
+    text: "#FBBF24",
+    bg: "rgba(245,158,11,0.1)",
+    border: "rgba(245,158,11,0.2)",
+  },
+  {
     label: "Tech",
     email: "tech@mail.com",
     text: "#34D399",

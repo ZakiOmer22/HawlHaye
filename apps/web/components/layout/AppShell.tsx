@@ -46,10 +46,13 @@ import {
   Ticket,
   Settings2,
   Activity,
+  Megaphone,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CommandPalette } from "./CommandPalette";
 import { NotificationBell } from "./NotificationBell";
+import { UpdateBanner } from "./UpdateBanner";
+import { IdleLock } from "./IdleLock";
 import { OfflineBanner } from "./OfflineBanner";
 import { ServiceWorkerRegistrar } from "./ServiceWorkerRegistrar";
 import { TwoFABanner } from "./TwoFABanner";
@@ -67,6 +70,8 @@ type AppUser = User & {
     universityName?: string | null;
   };
   permissions?: Record<string, boolean>;
+  /** Optional product parts the Main Admin switched on/off: {reports:false, ...}. Missing = on. */
+  features?: Record<string, boolean>;
   impersonatedBy?: { id: string; fullName: string } | null;
 };
 
@@ -115,6 +120,7 @@ const SYSADMIN_DIRECT_NAV: {
   labelKey: TranslationKey;
   icon: LucideIcon;
   providerOnly?: boolean;
+  adminOnly?: boolean;
 }[] = [
   {
     href: "/admin/system",
@@ -125,6 +131,20 @@ const SYSADMIN_DIRECT_NAV: {
   },
   { href: "/admin/settings", label: "Settings", labelKey: "nav.settings", icon: Settings2 },
   { href: "/admin/users", label: "Users", labelKey: "nav.users", icon: Users },
+  {
+    href: "/admin/ops",
+    label: "Operations",
+    labelKey: "nav.ops",
+    icon: Activity,
+    providerOnly: true,
+  },
+  {
+    href: "/admin/access",
+    label: "Roles & Features",
+    labelKey: "nav.access",
+    icon: ShieldCheck,
+    adminOnly: true,
+  },
 ];
 
 const MANAGEMENT_NAV: {
@@ -238,7 +258,16 @@ function ShellInner({
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
+  const featureOff = (href: string): boolean => {
+    const f = user.features ?? {};
+    if (href === "/reports") return f.reports === false;
+    if (href === "/daily-report") return f.dailyReports === false;
+    if (href === "/admin/audit") return f.audit === false;
+    return false;
+  };
+
   const allowedAcademicNav = ACADEMIC_NAV.filter((item) => {
+    if (featureOff(item.href)) return false;
     if (user.role === "ADMINISTRATOR") return true;
     if (Object.keys(userPermissions).length > 0 && item.href in userPermissions) {
       return userPermissions[item.href] === true;
@@ -247,6 +276,7 @@ function ShellInner({
   });
 
   const allowedManagementNav = MANAGEMENT_NAV.filter((item) => {
+    if (featureOff(item.href)) return false;
     if (user.role === "ADMINISTRATOR") return true;
     if (Object.keys(userPermissions).length > 0 && item.href in userPermissions) {
       return userPermissions[item.href] === true;
@@ -274,8 +304,48 @@ function ShellInner({
     ...allowedManagementNav,
   ];
 
-  const sysNav = SYSADMIN_DIRECT_NAV.filter((i) => !i.providerOnly || user.isProvider);
+  const sysNav = SYSADMIN_DIRECT_NAV.filter(
+    (i) => (!i.providerOnly || user.isProvider) && (!i.adminOnly || user.role === "ADMINISTRATOR"),
+  );
   const isSysAdmin = user.role === "ADMINISTRATOR";
+  const supportOn = user.features?.support !== false;
+  // eALIF: everything (work, system, management, help) lives in ONE mega menu, grouped
+  type MegaLink = { href: string; labelKey: TranslationKey; icon: LucideIcon };
+  const megaGroups: { title: string; links: MegaLink[] }[] | null = user.isProvider
+    ? [
+        { title: "Work", links: allowedAcademicNav },
+        { title: "System", links: sysNav },
+        { title: "Management", links: allowedManagementNav },
+        {
+          title: "Help",
+          links: [
+            ...(supportOn
+              ? [
+                  {
+                    href: "/support",
+                    label: "Support",
+                    labelKey: "menu.support" as TranslationKey,
+                    icon: Ticket,
+                  },
+                ]
+              : []),
+            {
+              href: "/admin/help",
+              label: "Help center",
+              labelKey: "nav.helpCenter" as TranslationKey,
+              icon: HelpCircle,
+            },
+            {
+              href: "/updates",
+              label: "What's new",
+              labelKey: "nav.updates" as TranslationKey,
+              icon: Megaphone,
+            },
+          ],
+        },
+      ].filter((g) => g.links.length > 0)
+    : null;
+  const managementShown = megaGroups ? megaGroups.flatMap((g) => g.links) : allowedManagementNav;
   const isAdminRole = ["DEAN", "DEPUTY", "ADMINISTRATOR"].includes(user.role);
 
   const mobileManagementLinks = isSysAdmin
@@ -523,7 +593,7 @@ function ShellInner({
             </button>
             <ExtendedLogo
               size="md"
-              href={isSysAdmin ? "/admin/users" : "/board"}
+              href={user.isProvider ? "/admin/system" : isSysAdmin ? "/admin/users" : "/board"}
               logoUrl={logoUrl}
               appName={uniName}
             />
@@ -536,43 +606,45 @@ function ShellInner({
           >
             {isSysAdmin ? (
               <>
-                <div className="relative" ref={academicMenuRef}>
-                  <button
-                    onClick={() => {
-                      setAcademicMenuOpen(!academicMenuOpen);
-                      setAdminMenuOpen(false);
-                    }}
-                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${allowedAcademicNav.some((a) => isActive(a.href)) ? "bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent)] border border-[rgba(var(--accent-rgb),0.3)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
-                  >
-                    <LayoutGrid size={16} /> {t("nav.academic")}{" "}
-                    <ChevronDown
-                      size={14}
-                      className={`transition-transform ${academicMenuOpen ? "rotate-180" : ""}`}
-                    />
-                  </button>
-                  {academicMenuOpen && (
-                    <div className="absolute left-0 mt-2 w-56 rounded-xl border border-[#334155] bg-[#1E293B] shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150 z-50">
-                      <div className="p-2 space-y-1">
-                        {allowedAcademicNav.map((item) => {
-                          const Icon = item.icon;
-                          const active = isActive(item.href);
-                          return (
-                            <Link
-                              key={item.href}
-                              href={item.href}
-                              onClick={() => setAcademicMenuOpen(false)}
-                              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#0F172A] hover:text-white"}`}
-                            >
-                              <Icon size={16} /> {t(item.labelKey)}
-                            </Link>
-                          );
-                        })}
+                {!user.isProvider && allowedAcademicNav.length > 0 && (
+                  <div className="relative" ref={academicMenuRef}>
+                    <button
+                      onClick={() => {
+                        setAcademicMenuOpen(!academicMenuOpen);
+                        setAdminMenuOpen(false);
+                      }}
+                      className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${allowedAcademicNav.some((a) => isActive(a.href)) ? "bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent)] border border-[rgba(var(--accent-rgb),0.3)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
+                    >
+                      <LayoutGrid size={16} /> {t("nav.academic")}{" "}
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform ${academicMenuOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                    {academicMenuOpen && (
+                      <div className="absolute left-0 mt-2 w-56 rounded-xl border border-[#334155] bg-[#1E293B] shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150 z-50">
+                        <div className="p-2 space-y-1">
+                          {allowedAcademicNav.map((item) => {
+                            const Icon = item.icon;
+                            const active = isActive(item.href);
+                            return (
+                              <Link
+                                key={item.href}
+                                href={item.href}
+                                onClick={() => setAcademicMenuOpen(false)}
+                                className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#0F172A] hover:text-white"}`}
+                              >
+                                <Icon size={16} /> {t(item.labelKey)}
+                              </Link>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
-                {sysNav.map((item) => {
+                {(user.isProvider ? [] : sysNav).map((item) => {
                   const Icon = item.icon;
                   const active = isActive(item.href);
                   return (
@@ -592,42 +664,73 @@ function ShellInner({
                       setAdminMenuOpen(!adminMenuOpen);
                       setAcademicMenuOpen(false);
                     }}
-                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${allowedManagementNav.some((a) => isActive(a.href)) ? "bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent)] border border-[rgba(var(--accent-rgb),0.3)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
+                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${managementShown.some((a) => isActive(a.href)) ? "bg-[rgba(var(--accent-rgb),0.15)] text-[var(--accent)] border border-[rgba(var(--accent-rgb),0.3)]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
                   >
-                    <Settings2 size={16} /> {t("nav.management")}{" "}
+                    <Settings2 size={16} />{" "}
+                    {user.isProvider ? t("nav.megaMenu") : t("nav.management")}{" "}
                     <ChevronDown
                       size={14}
                       className={`transition-transform ${adminMenuOpen ? "rotate-180" : ""}`}
                     />
                   </button>
                   {adminMenuOpen && (
-                    <div className="absolute left-0 mt-2 w-56 rounded-xl border border-[#334155] bg-[#1E293B] shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150 z-50">
-                      <div className="p-2 space-y-1">
-                        {allowedManagementNav.map((link) => {
-                          const Icon = link.icon;
-                          const active = isActive(link.href);
-                          return (
-                            <Link
-                              key={link.href}
-                              href={link.href}
-                              onClick={() => setAdminMenuOpen(false)}
-                              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#0F172A] hover:text-white"}`}
-                            >
-                              <Icon size={16} /> {t(link.labelKey)}
-                            </Link>
-                          );
-                        })}
-                      </div>
+                    <div
+                      className={`absolute left-0 mt-2 ${user.isProvider ? "w-[32rem] max-w-[90vw]" : "w-56"} rounded-xl border border-[#334155] bg-[#1E293B] shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150 z-50`}
+                    >
+                      {megaGroups ? (
+                        <div className="grid grid-cols-2 gap-x-2 gap-y-3 p-3">
+                          {megaGroups.map((g) => (
+                            <div key={g.title}>
+                              <p className="px-3 pb-1 text-[10px] font-bold tracking-wider text-[#64748B] uppercase">
+                                {g.title}
+                              </p>
+                              {g.links.map((link) => {
+                                const Icon = link.icon;
+                                const active = isActive(link.href);
+                                return (
+                                  <Link
+                                    key={link.href}
+                                    href={link.href}
+                                    onClick={() => setAdminMenuOpen(false)}
+                                    className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#0F172A] hover:text-white"}`}
+                                  >
+                                    <Icon size={16} /> {t(link.labelKey)}
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="space-y-1 p-2">
+                          {allowedManagementNav.map((link) => {
+                            const Icon = link.icon;
+                            const active = isActive(link.href);
+                            return (
+                              <Link
+                                key={link.href}
+                                href={link.href}
+                                onClick={() => setAdminMenuOpen(false)}
+                                className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition ${active ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#0F172A] hover:text-white"}`}
+                              >
+                                <Icon size={16} /> {t(link.labelKey)}
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
 
-                <Link
-                  href="/support"
-                  className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${isActive("/support") ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
-                >
-                  <Ticket size={16} /> {t("nav.support")}
-                </Link>
+                {!user.isProvider && supportOn && (
+                  <Link
+                    href="/support"
+                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${isActive("/support") ? "bg-[var(--accent)] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border border-transparent"}`}
+                  >
+                    <Ticket size={16} /> {t("nav.support")}
+                  </Link>
+                )}
               </>
             ) : (
               <>
@@ -849,6 +952,8 @@ function ShellInner({
           </div>
         </div>
       </header>
+      <UpdateBanner />
+      {user && <IdleLock name={user.fullName.split(" ")[0]} onSignOut={logout} />}
 
       <Modal
         isOpen={isContactOpen}

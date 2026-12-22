@@ -47,6 +47,9 @@ export function taskScopeFor(user: AuthedUser): Prisma.TaskWhereInput {
       clauses.push({ createdBy: sharedByMyCoordinator }, { assignedBy: sharedByMyCoordinator });
       break;
     }
+    case "OFFICE_ADMIN":
+      if (user.officeId) clauses.push({ officeId: user.officeId });
+      break;
     default:
       break; // LAB_TECHNICIAN: own only
   }

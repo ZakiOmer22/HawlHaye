@@ -37,6 +37,7 @@ const ROLES: Role[] = [
   "FACULTY_COORDINATOR",
   "LABS_COORDINATOR",
   "LAB_TECHNICIAN",
+  "OFFICE_ADMIN",
 ];
 
 const ROLE_LABEL: Record<Role, TranslationKey> = {
@@ -46,6 +47,7 @@ const ROLE_LABEL: Record<Role, TranslationKey> = {
   FACULTY_COORDINATOR: "role.facultyCoordinator",
   LABS_COORDINATOR: "role.labsCoordinator",
   LAB_TECHNICIAN: "role.labTechnician",
+  OFFICE_ADMIN: "role.officeAdmin",
 };
 
 const ROLE_COLORS: Record<Role, string> = {
@@ -55,6 +57,7 @@ const ROLE_COLORS: Record<Role, string> = {
   FACULTY_COORDINATOR: "bg-blue-500/10 text-blue-500 border-blue-500/20",
   LABS_COORDINATOR: "bg-violet-500/10 text-violet-500 border-violet-500/20",
   LAB_TECHNICIAN: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
+  OFFICE_ADMIN: "bg-amber-500/10 text-amber-600 border-amber-500/20",
 };
 
 const DEACTIVATE_REASONS = [
@@ -148,6 +151,7 @@ export default function AdminUsersPage() {
 
   // Edit modal
   const [editUser, setEditUser] = useState<RawUser | null>(null);
+  const [editFullName, setEditFullName] = useState("");
   const [editRole, setEditRole] = useState<Role>("LAB_TECHNICIAN");
   const [editOfficeId, setEditOfficeId] = useState("");
 
@@ -388,23 +392,30 @@ export default function AdminUsersPage() {
 
   function openEdit(u: RawUser) {
     setEditUser(u);
+    setEditFullName(u.fullName);
     setEditRole(u.role);
     setEditOfficeId(u.officeId || "");
   }
 
   async function saveEdit() {
     if (!editUser) return;
+    const trimmed = editFullName.trim();
+    if (trimmed.length < 2) {
+      setError("Full name must be at least 2 characters.");
+      return;
+    }
     setActionBusy(editUser.id);
     setError(null);
     try {
       await api(`/users/${editUser.id}`, {
         method: "PATCH",
         body: JSON.stringify({
+          fullName: trimmed,
           role: editRole,
           officeId: editOfficeId || null,
         }),
       });
-      setAnnouncement(`${editUser.fullName} updated.`);
+      setAnnouncement(`${trimmed} updated.`);
       setEditUser(null);
       await reload();
     } catch (e) {
@@ -1245,6 +1256,26 @@ export default function AdminUsersPage() {
       >
         {editUser && (
           <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="edit-name"
+                className="text-[10px] font-bold uppercase tracking-wider text-muted"
+              >
+                Full Name
+              </label>
+              <div className="relative">
+                <UserIcon className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
+                <input
+                  id="edit-name"
+                  type="text"
+                  placeholder="John Doe"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  className="w-full rounded-xl border border-border bg-app py-2.5 ps-10 pe-4 text-sm text-primary placeholder-muted outline-none transition focus:border-accent focus:ring-1 focus:ring-accent/40"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               <label
                 htmlFor="edit-role"

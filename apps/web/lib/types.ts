@@ -4,7 +4,8 @@ export type Role =
   | "DEPUTY"
   | "FACULTY_COORDINATOR"
   | "LABS_COORDINATOR"
-  | "LAB_TECHNICIAN";
+  | "LAB_TECHNICIAN"
+  | "OFFICE_ADMIN";
 
 export type TaskStatus =
   "UNASSIGNED" | "ASSIGNED" | "IN_PROGRESS" | "BLOCKED" | "REVIEW" | "COMPLETED";

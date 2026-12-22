@@ -37,7 +37,8 @@ function checkSafety(): void {
 // ---------- reference data ----------
 type OfficeKey = "computing" | "engineering" | "labs" | "admin";
 type CatKey = "AA" | "LAB" | "ADM" | "FIN" | "EVT" | "IT" | "QA" | "STU" | "RES";
-type UserKey = "admin" | "dean" | "deputy" | "faculty" | "faculty2" | "labs" | "tech" | "tech2";
+type UserKey =
+  "admin" | "dean" | "deputy" | "faculty" | "faculty2" | "labs" | "tech" | "tech2" | "office";
 
 const OFFICES: Record<OfficeKey, { name: string; type: OfficeType }> = {
   computing: { name: "Faculty of Computing and IT", type: "FACULTY" },
@@ -113,6 +114,14 @@ const USERS: Array<{
     email: "labs@mail.com",
     fullName: "Labs Coordinator",
     role: "LABS_COORDINATOR",
+    office: "labs",
+    password: "12345678",
+  },
+  {
+    key: "office",
+    email: "office@mail.com",
+    fullName: "Office Admin",
+    role: "OFFICE_ADMIN",
     office: "labs",
     password: "12345678",
   },

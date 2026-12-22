@@ -48,6 +48,7 @@ const ROLES: Role[] = [
   "FACULTY_COORDINATOR",
   "LABS_COORDINATOR",
   "LAB_TECHNICIAN",
+  "OFFICE_ADMIN",
 ];
 const ROLE_LABEL: Record<Role, TranslationKey> = {
   ADMINISTRATOR: "role.administrator",
@@ -56,6 +57,7 @@ const ROLE_LABEL: Record<Role, TranslationKey> = {
   FACULTY_COORDINATOR: "role.facultyCoordinator",
   LABS_COORDINATOR: "role.labsCoordinator",
   LAB_TECHNICIAN: "role.labTechnician",
+  OFFICE_ADMIN: "role.officeAdmin",
 };
 const DEACTIVATE_REASONS = [
   "Left the institution",

@@ -33,6 +33,11 @@ export const so: Record<TranslationKey, string> = {
   "nav.dashboard": "Shaxda Guud",
   "nav.reports": "Falanqeynta",
   "nav.users": "Isticmaalayaasha",
+  "nav.ops": "Hawlgallada",
+  "nav.helpCenter": "Xarunta Caawinta",
+  "nav.updates": "Waxa cusub",
+  "nav.megaMenu": "Maamulka",
+  "nav.access": "Doorarka & Astaamaha",
   "nav.offices": "Xafiisyada",
   "nav.categories": "Qaybaha",
   "nav.help": "Caawinaad",
@@ -54,6 +59,7 @@ export const so: Record<TranslationKey, string> = {
   "role.labsCoordinator": "Isuduwaha Shaybaadhka",
   "role.administrator": "Maamule",
   "role.labTechnician": "Farsamayaqaan Shaybaadhka",
+  "role.officeAdmin": "Maamulaha Xafiiska",
 
   "status.unassigned": "Aan la qoondeyn",
   "status.assigned": "La qoondeeyay",
@@ -1352,4 +1358,150 @@ export const so: Record<TranslationKey, string> = {
   "org.switch.home": "Ururkayga",
   "org.switch.error": "Lama beddeli karo ururka",
   "org.switch.need2fa": "Daar xaqiijinta laba-talaabo ama furaha sirta si aad u beddesho ururka.",
+
+    // ── Access control (Roles & Features) ─────────────────────
+  "access.eyebrow": "Kontoroolka gelitaanka",
+  "access.title": "Doorar & Sifooyin",
+  "access.subtitle":
+    "Laba waxyaabood ayaa halkan lagu kontoroolaa: qaybaha nidaamka (haddii sifo ay ka jirto ururkaaga) iyo oggolaanshaha doorarka (kuwa door gaar ah ay isticmaali karaan fal kasta). Isbeddellada si degdeg ah ayay u dhacaan waxaana lagu diiwaangeliyo diiwaanka hantida.",
+  "access.reset": "Ku celi qiimaha caadiga",
+  "access.reset.confirm": "Ku celi dhammaan doorarka iyo sifooyinka qiimaha caadiga?",
+  "access.error.load": "Lama soo rari karo dejinta gelitaanka.",
+  "access.error.save": "Lama kaydin karo isbeddelka.",
+
+  "access.modules.title": "Qaybaha nidaamka",
+  "access.modules.desc":
+    "Dami qayb waxay qariso bogaggeeda waxayna xannibtaa API-deeda dhammaan doorarka ururkaaga — oo ay ku jiraan maamulayaasha. Isticmaal tan kaliya marka aad rabto inaad damiso qayb ka mid ah badeecada. Daar waxay ka dhigtaa mid la heli karo dhammaan doorarka leh oggolaanshaha hoose.",
+  "access.modules.on": "Wuu u muuqdaa doorarka leh oggolaanshaha hoose.",
+  "access.modules.off": "Wuu ku qarsoon yahay qof kasta oo ururkan ku jira.",
+
+  "access.roles.title": "Waxa ay door kastaa samayn karto",
+  "access.roles.desc":
+    "Dooro door marka hore, ka dibna daar ama dami falalka gaarka ah. Saf kastaa si cad ayuu u sheegaa waxa la oggolaaday, koodhka yar ee hoostiisana waa furaha oggolaanshaha.",
+  "access.roles.summary.changed":
+    "{role} waxa uu samayn karaa {count} ka mid ah {total} fal · {changed} laga beddelay qiimaha caadiga.",
+  "access.roles.summary.default":
+    "{role} waxa uu samayn karaa {count} ka mid ah {total} fal · isticmaalaya qiimaha caadiga.",
+  "access.roles.changed": "Laga beddelay qiimaha caadiga",
+  "access.roles.locked": "Had iyo jeer shid maamulaha guud",
+  "access.roles.can": "{role} wuu samayn karaa tan.",
+  "access.roles.cannot": "{role} ma samayn karo tan.",
+
+  "access.feature.tasks": "Looxa hawlaha",
+  "access.feature.reports": "Warbixinada & dhoofinta",
+  "access.feature.dailyReports": "Warbixinada maalinlaha",
+  "access.feature.tickets": "Tigidhada taageerada",
+  "access.feature.audit": "Diiwaanka hantida",
+
+  "access.group.people": "Dadka",
+  "access.group.people.desc":
+    "Yaa geli kara, waxay arki karaan, iyo sida xisaabaadkooda loo maamulo.",
+  "access.group.offices": "Xafiisyada & qaybaha",
+  "access.group.offices.desc":
+    "Qaab dhismeedka ururka ee loo isticmaalo shaandhaynta hawlaha, warbixinada, iyo qoondeynta isticmaalayaasha.",
+  "access.group.categories": "Qaybaha",
+  "access.group.categories.desc": "Qaybaha midabaysan ee loo isticmaalo habaynta hawlaha.",
+  "access.group.tasks": "Hawlaha",
+  "access.group.tasks.desc":
+    "Abuurista, wax ka beddelista, iyo qoondeynta hawlaha looxa.",
+  "access.group.reports": "Warbixinada",
+  "access.group.reports.desc":
+    "Warbixinada maalinlaha, soo koobida hoggaanka, iyo warbixinada la dhoofin karo.",
+  "access.group.system": "Nidaamka",
+  "access.group.system.desc":
+    "Diiwaanka hantida, dejinta ururka, biilasha, iyo kontoroolka gelitaanka.",
+
+  "access.perm.users.list": "Eeg liiska dadka",
+  "access.perm.users.invite": "Casuum dadka oo maamul casuumaadaha",
+  "access.perm.users.edit": "Wax ka beddel qof (magac, door, xafiis)",
+  "access.perm.users.deactivate": "Dami oo dib u shid dadka",
+  "access.perm.users.unlock": "Fur xisaabaadka",
+  "access.perm.users.hierarchy": "Deji cidda u soo warbixisa cidda",
+  "access.perm.users.resetlink": "Abuur xiriiriyeyaal dib u dejinta erayga sirta",
+  "access.perm.offices.manage": "Abuur oo wax ka beddel xafiisyada",
+  "access.perm.categories.manage": "Abuur oo wax ka beddel qaybaha",
+  "access.perm.categories.archive": "Kaydi qaybaha",
+  "access.perm.tasks.create": "Abuur hawlaha",
+  "access.perm.tasks.edit": "Wax ka beddel faahfaahinta hawsha",
+  "access.perm.tasks.assign": "U qoondee hawlaha",
+  "access.perm.tasks.delete": "Tirtir hawlaha",
+  "access.perm.dailyreports.submit": "Soo gudbi warbixinta maalinlaha",
+  "access.perm.dailyreports.review": "Eeg dhammaan warbixinada maalinlaha",
+  "access.perm.reports.view": "Fur warbixinada",
+  "access.perm.reports.detail": "Warbixinada faahfaahsan iyo dhoofinta",
+  "access.perm.reports.leadership": "Soo koobida hoggaanka",
+  "access.perm.reports.full": "Warbixinta guud ee ururka",
+  "access.perm.audit.view": "Eeg diiwaanka hantida",
+  "access.perm.audit.verify": "Xaqiiji saxnaanta diiwaanka hantida",
+  "access.perm.org.manage": "Dejinta ururka",
+  "access.perm.billing.manage": "Qorshaha iyo biilasha",
+  "access.perm.access.manage": "Beddel doorar iyo sifooyin",
+
+    // ── Reporting Lines ───────────────────────────────────────
+  "reporting.eyebrow": "Maamul",
+  "reporting.title": "Khadadka Warbixinta",
+  "reporting.subtitle":
+    "Isku-duwayaashu waxay arkaan hawlooyinka dadka u soo warbixiya. Ku qor khadadka halkan.",
+  "reporting.stats.technicians": "Farsamayaqaanno",
+  "reporting.stats.coordinators": "Isku-duwayaasha",
+  "reporting.stats.admins": "Maamulayaasha",
+  "reporting.stats.total": "Shaqaalaha oo dhan",
+  "reporting.stats.unassigned": "{count} aan la qoondeyn",
+  "reporting.section.technicians.title": "Farsamayaqaannada",
+  "reporting.section.technicians.desc":
+    "Cidda farsamayaqaan kastaa u soo warbixiyo. Isku-duwayaashu waxay arki karaan oo ay eegi karaan hawlooyinka dadka hooseeya.",
+  "reporting.section.technicians.empty": "Weli ma jiraan farsamayaqaanno.",
+  "reporting.section.admins.title": "Maamulayaasha",
+  "reporting.section.admins.desc":
+    "Isku-duwayaasha ay maamule kastaa la shaqeeyo. Waxay arki doonaan shaqada isku-duwayaashaas.",
+  "reporting.section.admins.empty": "Weli ma jiraan maamulayaal.",
+  "reporting.select.ariaLabel": "Kormeeraha {name}",
+  "reporting.select.noSupervisor": "Kormeeraha ma jiro",
+  "reporting.reportsTo": "U soo warbixiya",
+  "reporting.worksFor": "U shaqeeya",
+  "reporting.unassigned": "Aan la qoondeyn",
+  "reporting.noCoordinators.title": "Weli ma jiraan isku-duwayaasha",
+  "reporting.noCoordinators.desc":
+    "Ku dar ugu yaraan hal Isku-duwaye Kulliyad ama Isku-duwaye Shaybaadh ka hor inta aadan qoondeyn kormeerayaasha.",
+  "reporting.noCoordinators.short": "Weli ma jiraan isku-duwayaasha la xiriirto.",
+  "reporting.badge.faculty": "Isku-duwaye Kulliyad",
+  "reporting.badge.labs": "Isku-duwaye Shaybaadh",
+  "reporting.legend.title": "Sida khadadka warbixintu u shaqeeyaan",
+  "reporting.legend.desc":
+    "Kormeeraha farsamayaqaanku wuxuu xakameeyaa cidda arki karta hawlooyinkiisa. Xiriirka maamuluhuna wuxuu xakameeyaa shaqada isku-duwayaasha uu arko.",
+  "reporting.legend.technician.role": "Farsamayaqaan",
+  "reporting.legend.technician":
+    "Waxaa kormeera isku-duwaye, kaas oo eega shaqadiisa.",
+  "reporting.legend.coordinator.role": "Isku-duwaye",
+  "reporting.legend.coordinator":
+    "Wuxuu arkaa hawlooyinka qof kasta oo u soo warbixiya iyo kuwa la xiriira.",
+  "reporting.legend.admin.role": "Maamule",
+  "reporting.legend.admin":
+    "Wuxuu xiriiraa isku-duwayaasha uu shaqadooda ku maamulo loox wiigiisa.",
+  "reporting.error.load": "Lama soo rari karo isticmaalayaasha.",
+  "reporting.error.forbidden":
+    "Kaliya Deen, Ku-xigeen ama maamulaha nidaamka ayaa dhigi kara khadadka warbixinta.",
+  "reporting.error.save": "Lama kaydin karo. Fadlan isku day mar kale.",
+  "reporting.success.saved": "La kaydiyay.",
+
+    // ── Settings · Role permissions ───────────────────────────
+  "settings.perms.title": "Gelitaanka doorarka",
+  "settings.perms.desc":
+    "Dooro bogagga ka muuqda qaadista door kasta. Maamulayaashu had iyo jeer waxay leeyihiin gelitaan buuxa.",
+  "settings.perms.roleTabsLabel": "Door",
+  "settings.perms.summary": "{role} waxa uu arki karaa {count} ka mid ah {total} bog.",
+  "settings.perms.enableAll": "Daar dhammaan",
+  "settings.perms.disableAll": "Dami dhammaan",
+  "settings.perms.canSee": "{role} wuu arki karaa boggan.",
+  "settings.perms.cannotSee": "{role} ma arki karo boggan.",
+  "settings.perms.group.workspace": "Goobta shaqada",
+  "settings.perms.group.workspace.desc":
+    "Bogagga maalinlaha: looxa hawsha, safka gaarka ah, safka dib-u-eegista, iyo dashboard-ka.",
+  "settings.perms.group.reports": "Warbixinada",
+  "settings.perms.group.reports.desc": "Dashboard-yada falanqaynta iyo warbixinada la dhoofin karo.",
+  "settings.perms.group.admin": "Maamulka",
+  "settings.perms.group.admin.desc":
+    "Maamul dadka, xafiisyada, qaybaha, iyo diiwaanka hantida.",
+  "settings.perms.group.support": "Taageerada",
+  "settings.perms.group.support.desc": "Xarunta tigidhada taageerada.",
 };

@@ -5,6 +5,7 @@ export const ROLES = [
   "LABS_COORDINATOR",
   "ADMINISTRATOR",
   "LAB_TECHNICIAN",
+  "OFFICE_ADMIN",
 ] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -15,6 +16,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   LABS_COORDINATOR: "Labs Coordinator",
   ADMINISTRATOR: "Administrator",
   LAB_TECHNICIAN: "Lab Technician",
+  OFFICE_ADMIN: "Office Admin",
 };
 
 export const STATUSES = [

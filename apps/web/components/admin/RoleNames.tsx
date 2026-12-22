@@ -12,6 +12,7 @@ const ROLES: { key: string; base: string }[] = [
   { key: "FACULTY_COORDINATOR", base: "Faculty Coordinator" },
   { key: "LABS_COORDINATOR", base: "Labs Coordinator" },
   { key: "LAB_TECHNICIAN", base: "Lab Technician" },
+  { key: "OFFICE_ADMIN", base: "Office Admin" },
   { key: "ADMINISTRATOR", base: "Administrator" },
 ];
 

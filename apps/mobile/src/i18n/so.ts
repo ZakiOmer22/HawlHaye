@@ -54,6 +54,7 @@ export const so: Record<TranslationKey, string> = {
   "role.labsCoordinator": "Isuduwaha Shaybaadhka",
   "role.administrator": "Maamule",
   "role.labTechnician": "Farsamayaqaan Shaybaadhka",
+  "role.officeAdmin": "Maamulaha Xafiiska",
 
   "status.unassigned": "Aan la qoondeyn",
   "status.assigned": "La qoondeeyay",

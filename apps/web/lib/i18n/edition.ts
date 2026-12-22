@@ -132,6 +132,7 @@ const ROLES: Record<string, string> = {
   LABS_COORDINATOR: "Labs Coordinator",
   ADMINISTRATOR: "Administrator",
   LAB_TECHNICIAN: "Lab Technician",
+  OFFICE_ADMIN: "Office Admin",
 };
 
 export type RoleLabels = Partial<Record<string, string>>;
