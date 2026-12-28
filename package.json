@@ -35,7 +35,7 @@
   "dependencies": {
     "@sentry/node": "^11.28.0",
     "cors": "^2.8.6",
-    "framer-motion": "^14.14.0"
+    "framer-motion": "^15.0.3"
   },
   "overrides": {
     "@types/express": "^4.17.21",
